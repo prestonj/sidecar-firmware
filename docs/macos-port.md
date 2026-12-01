@@ -75,7 +75,7 @@ the stalls were neither fewer nor shorter. The 16-read queue is what absorbs the
 | The recorder's ring | `recbuf=MB` on the cmdline, else from the free heap | 256 MB (what a 4 GB Pi gets) | No cmdline on the Mac |
 | Take names | `<project>_<date>_<time>` once the web page has set the clock | `<project>_take-NNN` | The Pi's clock comes from its web page (`POST /time`), which the Mac does not have yet |
 | Quitting mid-take | (a power cut) | Ctrl-C leaves the take as a power cut would: the next start repairs it, the audio not yet written (up to 768 KB a file, about 5 s of a 24-bit channel) is lost | The Pi has no quit; a clean stop on quit would be Mac-only behaviour: not added |
-| Not ported yet | the looper, user machines from the card, the web page, the touchscreen, USB-C to a computer, Wi-Fi | - | Phase 2 and later (section 3); section 2 lists what the Mac will not have |
+| Not ported yet | user machines from the card, the web page, the touchscreen, USB-C to a computer, Wi-Fi | - | Phase 2 and later (section 3); section 2 lists what the Mac will not have |
 
 ### Structure: the same behaviour, arranged differently
 
@@ -86,9 +86,10 @@ the stalls were neither fewer nor shorter. The 16-read queue is what absorbs the
 | Core 0's USB interrupt handles IN and fills OUT in the same context | One USB thread handles IN and fills OUT in the same completion | The same arrangement on a thread. (A separate OUT thread was tried and dropped: it did not reduce the stalls, see the IN transfers row) |
 | Circle's xHCI driver, patched (URB queue) | IOKit's USB user client | The platform |
 | USB MIDI read and written directly on the Rytm's endpoints, the sends through `UsbMidiMerge` | CoreMIDI (shared with other apps); the engine's sends go straight to `MIDISend` | The platform: CoreMIDI owns the Rytm's MIDI interface on a Mac. The parsing and routing are the Pi's (`midi_in.cpp`, `cores.cpp`'s callbacks) |
-| Core 0's loop: the card's steps (the card queue, `rec_pi::Poll`, the looper's KEEP, bundles, the library, `samp_poll`) | A card thread (`mac/rec_mac.cpp`, normal priority): `rec_pi::Poll`, the sampler's poll, the console's `rec=` / `play=` | Core 0's other job, the USB stream, is the real-time USB thread, which must never wait on a file. Not on the card thread yet: the card queue's service (requests run on their caller's thread, as before), the looper, bundles, the library |
+| Core 0's loop: the card's steps (the card queue, `rec_pi::Poll`, the looper's KEEP, bundles, the library, `samp_poll`) | A card thread (`mac/rec_mac.cpp`, normal priority): `rec_pi::Poll`, the sampler's poll, the console's `rec=` / `play=` | Core 0's other job, the USB stream, is the real-time USB thread, which must never wait on a file. Not on the card thread yet: the card queue's service (requests run on their caller's thread, as before), bundles, the library; the looper is off in 0.5.2 |
 | Circle and FatFs under `rec_pi.cpp` | `mac/shim/`: Circle's logger, timer, string, memory and options; FatFs over the card folder (`SD:/x` is the card's `x`, other drives never mounted) | `rec_pi.cpp`, `recorder.cpp`, `rec_play.cpp` and `stor_vol.cpp` compile unchanged |
 | The card is an SD card (FatFs, `cardq` on core 0) | A folder (`core/host/platform_host.cpp`) | The core's own Mac port |
+| The kernel compiles the core with `CORE_POLY`, `CORE_MSAMP`; `core/sidecar_features.h` sets the rest (0.5.2: the looper off, the morph on) | `mac/Makefile` compiles the core the same way into `mac/build/core` | Not `core/build/libcore.dylib`: that is the core's test build (`CORE_UI_TOOLS`: text-fit and overlap checks on every remote frame; `SIDECAR_LOOPER` and `SIDECAR_MORPH` forced on). Until this change the Mac linked it, so its core had the looper switched on, unlike the Pi release. The looper (`loop_pi`) is not ported: it is off in 0.5.2 (`docs/looper.md`) |
 
 ### Tooling: Mac only, no effect on the sound
 
@@ -233,7 +234,7 @@ terminal from it on every trig) through a lock-free ring, with the per-second an
 and a replug.
 
 ```
-make -C core engines && make -C core lib      # once: the core's library
+make -C core engines                          # once: the engines' sources and core/build/libengines.a
 make -C mac sidecar-mac && make -C mac test   # ends with MAC FAKE TEST PASS
 mac/sidecar-mac                               # with a Rytm: OVERBRIDGE mode, Overbridge Engine quit
 mac/sidecar-mac --fake --seconds 5 --trig 0.5:1:0:48 --out-wav /tmp/out.wav   # no Rytm: a stand-in clock
@@ -251,8 +252,10 @@ What is in `mac/` **[read: the code]**:
 | `rt.h` | The clock and the time-constraint requests (USB thread: a block's period; engine thread: 1.33 ms) |
 | `tests/test_fake.sh` | `make -C mac test`: two trigs through the fake Rytm, checked on their channels in the WAV |
 
-Built against `core/build/libcore.dylib` and `pi/engine/output.cpp`, as `sidecar-emu` is. The core's `-D` flags are
-read from `core/Makefile` at build time, so the Mac build cannot drift from the library's configuration. No shared
+Built from the core's sources in the Pi's configuration (`mac/Makefile` compiles them into `mac/build/core`; see "Deltas
+from the Pi", Structure) with `core/build/libengines.a` and `pi/engine/output.cpp`. The source list and the other flags
+are read from `core/Makefile` at build time, so the list cannot drift. (Until Phase 2 it linked `core/build/libcore.dylib`,
+the core's test build: see the Structure table.) No shared
 file outside `mac/` changed. One change from the plan above: `tools/sidecar_emu.cpp` was **not** refactored. Its loop
 is synchronous on the emulator's clock, the Mac's is threaded on the Rytm's; sharing it would have changed a file the
 emulator suites depend on, which cannot be run here.
@@ -330,7 +333,7 @@ only while it wants audio: the sampler and auto-sampler (`bridge::samp_in`), the
 sources, LIVE IN, the sidechain, `stereo=measure`, the sequencer's latency click. `transport_out` gives the sampler the
 voices and each send FX's own return (`bridge::samp_voices`), and `engine_start` gives LIVE IN the FIFO target
 (`bridge::livein_fifo`). Checked on the Rytm: UP + T9 SCOPE shows the signal, no dropouts **[measured]**. Not checked: LIVE IN
-(nothing on AUDIO IN). Not fed yet: the looper and the browser's preview (their own Pi files).
+(nothing on AUDIO IN). Not fed yet: the browser's preview (its own Pi file); the looper is off in 0.5.2 and not ported.
 
 **The recorder and the takes' playback: done.** `pi/engine/recorder.cpp`, `rec_play.cpp`, `rec_pi.cpp` and `stor_vol.cpp`
 compile unchanged against `mac/shim/` (Circle, FatFs over the card folder, the Pi parts above); `mac/rec_mac.cpp` runs
@@ -346,7 +349,7 @@ GRANULAR plays it at once.
 
 Still to do in Phase 2:
 
-- Compile the remaining Circle-free Pi files into `sidecar-mac`: the looper, the XY pad,
+- Compile the remaining Circle-free Pi files into `sidecar-mac`: the XY pad,
   morph, song, the remote views. For each Pi-only header they need, add a small Mac shim in `mac/` rather than
   editing the shared file.
 - User machines and user effects: point `core/host/um_host.cpp`'s loader at the card's plugin folder (Apple Silicon

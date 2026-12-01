@@ -1,6 +1,6 @@
 # mac/Makefile - the macOS port (docs/macos-port.md).
 #   make -C mac              the Phase 0 probes and sidecar-mac
-#   make -C mac sidecar-mac  the engine; needs the core's library first: make -C core engines && make -C core lib
+#   make -C mac sidecar-mac  the engine; needs the engines first: make -C core engines (the core is compiled here)
 # ob_probe needs libusb (brew install libusb); everything else needs only the SDK.
 CC ?= cc
 CXX ?= c++
@@ -10,12 +10,20 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra
 FRAMEWORKS = -framework CoreMIDI -framework CoreFoundation -lpthread
 
-# ---- sidecar-mac: built against core/build/libcore.dylib, as tools/sidecar_emu.cpp is (core/Makefile sidecar-emu).
-# The core's -D flags are read from core/Makefile so the headers here see the same configuration as the library.
+# ---- sidecar-mac: the core compiled here in the Pi's configuration, not core/build/libcore.dylib. That library is the
+# core's test build (CORE_UI_TOOLS: the text-fit checks on every frame; SIDECAR_LOOPER and SIDECAR_MORPH forced on);
+# the Pi's kernel builds the core with CORE_POLY and CORE_MSAMP only (pi/engine/Makefile HOSTED_FLAGS) and takes the
+# feature switches from core/sidecar_features.h (0.5.2: the looper off, the morph on). The core's source list and its
+# other flags come from core/Makefile (make -pn: as it expands them); the engines are core/build/libengines.a as built.
 CORE    := ../core
 ENG     := $(CORE)/build/engines
 include $(CORE)/engines/engines.mk
-CORE_DEFS := $(filter -D%,$(shell sed -n 's/^CXXFLAGS *:= *//p' $(CORE)/Makefile))
+CORE_DEFS := -DCORE_POLY=1 -DCORE_MSAMP=1
+CORE_SRC_LIST := $(shell $(MAKE) -s -C $(CORE) -pn lib 2>/dev/null | sed -n 's/^CORE_SRC := //p')
+CORE_CXXFLAGS := $(CORE_DEFS) $(filter-out -D%,$(shell $(MAKE) -s -C $(CORE) -pn lib 2>/dev/null | sed -n 's/^CXXFLAGS := //p')) $(ENG_FLAGS)
+CORE_OBJ_DIR  := build/core
+CORE_OBJS     := $(addprefix $(CORE_OBJ_DIR)/,$(patsubst %.cpp,%.o,$(subst ../,_up/,$(CORE_SRC_LIST))))
+CORE_HDRS     := $(wildcard $(CORE)/*.h $(CORE)/*/*.h $(CORE)/host/*.h)
 RMPSRC  := ../teensy/libraries/RytmPlugins/src
 CXXFLAGS_MAC := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -ffp-contract=fast $(CORE_DEFS) $(ENG_FLAGS) \
                 -I. -I$(CORE) -I$(CORE)/host -I$(RMPSRC) -I../sdk $(ENG_INC) -I../pi/engine -Ishim
@@ -33,15 +41,24 @@ ob_probe: ob_probe.c ob_common.h
 ob_probe_iokit: ob_probe_iokit.c ob_common.h
 	$(CC) $(CFLAGS) -o $@ $< -framework IOKit $(FRAMEWORKS)
 
-sidecar-mac: $(MAC_SRC) $(MAC_H) $(CORE)/build/libcore.dylib
-	$(CXX) $(CXXFLAGS_MAC) -o $@ $(MAC_SRC) -L$(CORE)/build -lcore -Wl,-rpath,$(abspath $(CORE)/build) \
-	  -framework IOKit $(FRAMEWORKS)
+sidecar-mac: $(MAC_SRC) $(MAC_H) $(CORE_OBJS) $(CORE)/build/libengines.a
+	$(CXX) $(CXXFLAGS_MAC) -o $@ $(MAC_SRC) $(CORE_OBJS) $(CORE)/build/libengines.a -framework IOKit $(FRAMEWORKS)
 
-$(CORE)/build/libcore.dylib:
-	@echo "sidecar-mac needs the core's library: make -C core engines && make -C core lib"; exit 1
+# the core's objects (one per source, linked as a list: modules register in static constructors, core/Makefile CORE_O),
+# compiled in core/ as core/Makefile does (its relative include paths)
+$(CORE_OBJ_DIR)/_up/%.o: ../%.cpp $(CORE_HDRS)
+	@mkdir -p $(dir $@)
+	cd $(CORE) && $(CXX) $(CORE_CXXFLAGS) -c -o $(abspath $@) $(abspath $<)
+$(CORE_OBJ_DIR)/%.o: $(CORE)/%.cpp $(CORE_HDRS)
+	@mkdir -p $(dir $@)
+	cd $(CORE) && $(CXX) $(CORE_CXXFLAGS) -c -o $(abspath $@) $*.cpp
+
+$(CORE)/build/libengines.a:
+	@echo "sidecar-mac needs the engines: make -C core engines"; exit 1
 
 clean:
 	rm -f ob_probe ob_probe_iokit sidecar-mac
+	rm -rf build
 	rm -rf *.dSYM
 
 .PHONY: all clean
