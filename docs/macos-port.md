@@ -340,7 +340,9 @@ realtime callback is `rec_pi::Transport` as on the Pi (which also gives the samp
 before). `make -C mac test` records the BD stem and voice 1 for 8 s, stops mid-take, and checks that the next start
 repairs the take and that both files hold their sound at its time **[measured: fake Rytm]**. On the Rytm: UP + T7 REC
 records a take into `Recordings/`; UP + T11 SAMPLE (shown now that a recorder reports) samples and saves; UP + T13 POOL
-opens **[measured]**. Open: a sampled take on SAMPLER showed an empty slot (being looked at).
+opens **[measured]**. A sampled take plays on SAMPLER / DSP SAMPLE only after a restart, as on the Pi after a reboot (`docs/SAMPLING.md`: their
+card index of `/Samples` is built at start-up; `core/pool/pool.cpp pool_sync` finds no file for a newer one) **[measured]**.
+GRANULAR plays it at once.
 
 Still to do in Phase 2:
 
