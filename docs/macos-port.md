@@ -359,6 +359,11 @@ Still to do in Phase 2:
   **[measured: fake Rytm]**. Not played on the Rytm yet (no musical package here: building one needs `aarch64-none-elf-gcc`
   or Docker). Differences: the slot maps are written on the engine thread (`Exec::write_file` null), where the Pi queues
   them to a core-0 task; the API 3 arena pool is the core's default, not `plugram=`.
+- **The Rytm's MIDI link: done.** As the Pi's control pass reads it (`cores.cpp`: `g_bRytmGone`, `g_bRytmOff`,
+  `g_bRytmResync`): CoreMIDI's Rytm destination going away calls `bridge::rytm_gone`'s five link-lost hooks (MIDI machine,
+  arpeggiator, master FX report, Rytm params, host link), the link state goes to `midim` every pass, and lost records
+  (no destination, a failed `MIDISend`) ask the remote UI to resync through the Pi's own `DropResync`
+  (`pi/engine/usbmidi_merge.h`). Checked on the Rytm: an unplug and replug while running **[measured]**.
 - Hot-plug: Phase 1 polls for the Rytm once a second and reopens after an unplug. IOKit notifications
   (`IOServiceAddMatchingNotification`) would make that immediate. The `device_restart` hook restarts the program
   (`execv`), as `sidecar_emu` does; an in-process restart can come later.

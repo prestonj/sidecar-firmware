@@ -20,6 +20,8 @@ MIDIClientRef g_client;
 MIDIPortRef g_in_port, g_out_port;
 MIDIEndpointRef g_src, g_dst;
 std::atomic<bool> g_changed{false};
+std::atomic<bool> g_up{false};
+std::atomic<uint32_t> g_gone{0}, g_drops{0};
 MidiStats g_st;
 
 // When each packet list arrived and how many bytes it held, for the USB stall table (do the Rytm's MIDI bursts line
@@ -76,16 +78,22 @@ void connect() {
       break;
     }
   }
+  bool up = g_dst != 0;
+  if (g_up.exchange(up) && !up) ++g_gone;   // the Rytm's MIDI went away (kernel.cpp MIDIRemoved: g_bRytmGone)
 }
 
 void send_bytes(const uint8_t* m, int n) {
-  if (!g_dst || n <= 0 || n > 65535) return;
+  if (n <= 0 || n > 65535) return;
+  if (!g_dst) {   // nowhere to send it: lost, as a Pi's record while umidi1 is gone
+    ++g_drops;
+    return;
+  }
   // a packet list big enough for one packet of n bytes
   static Byte buf[65536 + 1024];
   MIDIPacketList* pl = (MIDIPacketList*)buf;
   MIDIPacket* p = MIDIPacketListInit(pl);
   p = MIDIPacketListAdd(pl, sizeof buf, p, 0, (ByteCount)n, m);
-  if (!p || MIDISend(g_out_port, g_dst, pl) != noErr) ++g_st.send_err;
+  if (!p || MIDISend(g_out_port, g_dst, pl) != noErr) ++g_st.send_err, ++g_drops;
 }
 
 }  // namespace
@@ -113,6 +121,8 @@ void midi_send_short(uint8_t st, uint8_t a, uint8_t b) {
 }
 
 MidiStats midi_stats() { return g_st; }
+
+void midi_link(bool* up, uint32_t* gone, uint32_t* drops) { *up = g_up, *gone = g_gone, *drops = g_drops; }
 
 int midi_arrivals(int64_t from_us, int64_t to_us, MidiArrival* out, int cap) {
   uint32_t n = g_arr_n.load(std::memory_order_acquire);

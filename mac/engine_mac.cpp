@@ -17,7 +17,12 @@
 #include "fx/sidechain.h"
 #include "granular/granular.h"
 #include "inst.h"
+#include "arp/arp.h"
+#include "fx/master.h"
+#include "host_link.h"
 #include "keys.h"
+#include "mod/rytm_param.h"
+#include "usbmidi_merge.h"   // DropResync (pi/engine)
 #include "livein/livein.h"
 #include "lfo.h"
 #include "loop/loop.h"
@@ -162,6 +167,23 @@ void trigs_due() {
 }
 
 // bridge.cpp tick(): the core's ticks only (the Pi's display views and its stats queue are not here)
+// The Rytm's MIDI link, as the Pi's control pass reads it before its tick (cores.cpp: g_bRytmGone, g_bRytmOff,
+// g_bRytmResync, then bridge.cpp rytm_gone / rytm_link / rytm_resync)
+void link_tick() {
+  if (!g_midi.link) return;
+  static uint32_t gone_seen;
+  static DropResync resync;   // pi/engine/usbmidi_merge.h: once after lost records, sending on, at most once a second
+  bool up;
+  uint32_t gone, drops;
+  g_midi.link(&up, &gone, &drops);
+  if (gone != gone_seen) {   // bridge::rytm_gone
+    gone_seen = gone;
+    midim::link_lost(), arp::link_lost(), master::link_lost(), mod::rp_link_lost(), core::link_lost();
+  }
+  midim::link_state(up);   // bridge::rytm_link
+  if (resync.tick(drops, up, (uint32_t)now_us())) ui::remote_resync(), midim::resync();   // bridge::rytm_resync
+}
+
 void tick() {
   if (!hooks.slot_ask) slots_1d(5000);   // the user machines (core/user/um.cpp) send their own 1D
   ui::remote_tick(now_ms());              // nothing while the Rytm's remote page is closed; asks for a hello again
@@ -257,6 +279,7 @@ void* engine_thread(void*) {
     int64_t t = now_us();
     bool worked = false;
     drain_midi();
+    link_tick();
     tick();
     status_tick();
     raw_check();

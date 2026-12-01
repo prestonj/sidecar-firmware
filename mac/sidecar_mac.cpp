@@ -224,6 +224,7 @@ int main(int argc, char** argv) {
     if (!mac::midi_start()) fprintf(stderr, "sidecar-mac: CoreMIDI did not start: no SysEx to or from the Rytm\n");
     out.sysex = mac::midi_send_sysex;
     out.short_msg = mac::midi_send_short;
+    out.link = mac::midi_link;
   }
   o.log_sink = log_sink;
   if (!mac::engine_start(o, out)) return 1;

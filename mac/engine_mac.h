@@ -39,6 +39,7 @@ struct EngineOpts {
 struct MidiOut {
   void (*sysex)(const uint8_t* m, int n) = nullptr;
   void (*short_msg)(uint8_t st, uint8_t a, uint8_t b) = nullptr;
+  void (*link)(bool* up, uint32_t* gone, uint32_t* drops) = nullptr;   // the Rytm's MIDI link (null: none, --fake)
 };
 
 bool engine_start(const EngineOpts& o, const MidiOut& out);   // hooks, engine_begin, the Rytm's profile, the thread

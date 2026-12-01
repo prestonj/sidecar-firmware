@@ -18,6 +18,11 @@ struct MidiStats {
 };
 MidiStats midi_stats();
 
+// The Rytm's MIDI link, as the Pi's USB side reports it to the control core (ob_usb.cpp, kernel.cpp MIDIRemoved): up
+// (its destination is there), gone (how many times it went away), drops (messages for it lost: no destination, or a
+// failed MIDISend). Any thread.
+void midi_link(bool* up, uint32_t* gone, uint32_t* drops);
+
 // The Rytm's MIDI packet lists that arrived between from and to (mac::now_us() times), the newest 512 kept: for the
 // USB stall table. Returns how many were written to out.
 struct MidiArrival {
