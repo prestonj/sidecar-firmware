@@ -192,3 +192,15 @@ seen on its MIDI port), and the core hides SAMPLE, POOL and PROJECT as it should
 (`page_samp.cpp samp_shown`, `page_pool.cpp pool_shown`, `page_project.cpp project_shown`). But `display_remote_page`
 should then pop up `SAMPLE: NOT HERE NOW`, and nothing showed. Not followed up: check whether the popup reaches the Rytm
 on the Mac, and on a Pi without a recorder.
+
+## 8. Noted, left as is: a new sampled take plays on SAMPLER / DSP SAMPLE only after a restart
+
+Found while checking the recorder port on the Rytm. A take sampled on the SAMPLE page (UP + T11) is saved and put in the
+SAMPLES pool (`TAKE -> A0nn`), but SAMPLER on that row shows an empty slot and plays nothing until `sidecar-mac` is
+restarted; then it plays. The Pi behaves the same, after a reboot: `docs/SAMPLING.md` says DSP SAMPLE plays a new take
+"after the next boot", because the card index of `/Samples` is built at start-up in scratch memory that Plaits uses once
+the voices run, so it is not rebuilt at run time (`core/pool/pool.cpp pool_sync` finds no file for a newer path).
+SAMPLER reports with DSP SAMPLE's voice flag and finds its files the same way. GRANULAR plays a new take at once.
+
+Not a Mac port issue. It would be nice to fix upstream (for example: add the one saved file to the index when a take
+is written, or give the index memory of its own), but the user decided to leave it as is for now.
