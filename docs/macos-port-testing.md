@@ -204,3 +204,16 @@ SAMPLER reports with DSP SAMPLE's voice flag and finds its files the same way. G
 
 Not a Mac port issue. It would be nice to fix upstream (for example: add the one saved file to the index when a take
 is written, or give the index memory of its own), but the user decided to leave it as is for now.
+
+## 9. Feature idea for upstream: a zoomed SAMPLER view for STRT / END / LOOP
+
+Found while trying SAMPLER on the Mac port; the Pi's Rytm pages are the same (drawn by the shared core). On a SAMPLER
+track's SRC page, STRT, END and LOOP are absolute positions 0..120 over the whole file (`docs/SAMPLER.md`), and the
+waveform there has no zoom, so on a long break one step is about 1/120 of the file and a start or a loop point is hard
+to place. SAMPLE EDIT zooms (knob C, X1..X256) and places its markers finely, but its markers only set the region for
+its functions and SAVE; they do not move the track's playback. The way round today: SAMPLE EDIT, markers, SAVE + USE,
+so the track's 0..120 covers only the cut. The Pi's touchscreen has a larger wave view; the Rytm's screen does not.
+
+Idea: a zoomed view on the SRC page (or finer STRT / END / LOOP steps) so start, end and loop can be set where they
+play. Probably a feasibility question: the values are the Rytm's sample words (0..120), and the page is the Rytm's
+screen. Left for the maintainer.
