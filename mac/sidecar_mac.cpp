@@ -194,11 +194,14 @@ int main(int argc, char** argv) {
 
   // One copy at a time with the Rytm: a second one cannot get the Overbridge interfaces, but it would still talk to the
   // Rytm over the shared MIDI port (a hello, the remote pages) and disturb the running one. The lock goes with the
-  // process. --fake touches neither USB nor MIDI, so test runs need no lock.
+  // process: the kernel releases a flock when its last descriptor closes, so a crash or kill -9 leaves no stale lock
+  // (the file stays; nothing reads it). O_CLOEXEC: the restart below (execv) must not carry the locked descriptor into
+  // the new program, which would then find its own lock taken and refuse to start. --fake touches neither USB nor MIDI,
+  // so test runs need no lock.
   if (!fake) {
     const char* tmp = getenv("TMPDIR");
     std::string lock = std::string(tmp && *tmp ? tmp : "/tmp/") + "/sidecar-mac.lock";
-    int fd = open(lock.c_str(), O_RDWR | O_CREAT, 0600);
+    int fd = open(lock.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
     if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) {
       fprintf(stderr, "sidecar-mac: another sidecar-mac is running with the Rytm; stop it first (or use --fake)\n");
       return 1;
