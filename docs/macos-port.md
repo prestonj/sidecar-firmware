@@ -315,11 +315,19 @@ tried separately. No automated test (see "Tech debt").
 To check on hardware: a SEND FX TYPE on the Rytm's kit, the tracks' FX1 send levels up, and the effect heard on the
 Rytm's tracks (its analog voices and the Sidecar's); the console's `sendfx` stats are not on the Mac yet.
 
+**The other audio feeds: done.** `transport_in` now feeds every IN consumer `ob_usb.cpp` feeds, in its order and each
+only while it wants audio: the sampler and auto-sampler (`bridge::samp_in`), the remote UI's scope tap, GRANULAR's live
+sources, LIVE IN, the sidechain, `stereo=measure`, the sequencer's latency click. `transport_out` gives the sampler the
+voices and each send FX's own return (`bridge::samp_voices`), and `engine_start` gives LIVE IN the FIFO target
+(`bridge::livein_fifo`). Checked on the Rytm: UP + T9 SCOPE shows the signal, no dropouts **[measured]**. Not checked: the
+sampler (its SAMPLE page, UP + T11, shows only with a recorder: `page_samp.cpp samp_shown`; POOL the same; PROJECT needs the
+bundle feed), LIVE IN (nothing on AUDIO IN). Not fed yet: the looper, the recorder, the browser's preview (their own Pi
+files).
+
 Still to do in Phase 2:
 
-- Compile the remaining Circle-free Pi files into `sidecar-mac`: the recorder and playback, the XY pad,
-  morph, song, the remote views, and feed the other IN consumers (LIVE IN, the sampler, GRANULAR's live
-  input, the scope). For each Pi-only header they need, add a small Mac shim in `mac/` rather than
+- Compile the remaining Circle-free Pi files into `sidecar-mac`: the recorder and playback, the looper, the XY pad,
+  morph, song, the remote views. For each Pi-only header they need, add a small Mac shim in `mac/` rather than
   editing the shared file.
 - User machines and user effects: point `core/host/um_host.cpp`'s loader at the card's plugin folder (Apple Silicon
   only).

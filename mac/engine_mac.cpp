@@ -13,9 +13,12 @@
 #include "core.h"
 #include "device/device.h"
 #include "fx/out.h"
+#include "fx/out_measure.h"
 #include "fx/sidechain.h"
+#include "granular/granular.h"
 #include "inst.h"
 #include "keys.h"
+#include "livein/livein.h"
 #include "lfo.h"
 #include "loop/loop.h"
 #include "masterfx_pi.h"
@@ -34,6 +37,7 @@
 #include "slots.h"
 #include "song/song.h"
 #include "spsc.h"
+#include "ui/extra.h"
 #include "ui/remote.h"
 #include "user/lists.h"
 #include "user/um.h"
@@ -269,13 +273,26 @@ void transport_out(int32_t (*f)[12], unsigned n) {
   taps.lr = lr, taps.feed = feed, taps.pairs = pairs;
   g_out.Pull(f, n, v, &taps);
   sendfx_pi::FromVoices(v, n, feed);   // the voices' sends to the FX buses
-  sendfx_pi::AddReturn(f, n);          // the send FX's return onto 2/3 (PRE) or 0/1 (POST)
+  float fx[8][4] = {};                 // each FX's own return (the sampler's FX, CHOP)
+  sendfx_pi::AddReturn(f, n, fx);      // the send FX's return onto 2/3 (PRE) or 0/1 (POST)
   masterfx_pi::Process(f, n);          // the master chain over all of it
+  if (samp::wants_voices()) samp::voice_block(v, (int)n, lr, fx);   // the sampler's Sidecar voice (bridge::samp_voices)
 }
 
+// The IN consumers in ob_usb.cpp's order, each fed only while it wants the audio, as there
 void transport_in(const int32_t (*f)[12], unsigned n) {
+  const int32_t* b = &f[0][0];
+  const int k = (int)n;
+  if (samp::wants_in() || samp::asamp_wants_in())   // the sampler and the auto-sampler (bridge::samp_in)
+    samp::in_block(b, k, 12), samp::asamp_in_block(b, k, 12);
+  if (ui::tap_on()) ui::tap_in(b, k, 12);                      // the remote UI's SCOPE / meters
+  if (gr::live_wanted()) gr::live_in(b, k, 12);                // GRANULAR's live sources
+  if (livein::wanted()) livein::in_block(b, k, 12);            // LIVE IN's AUDIO IN
   if (sc::wants_in())   // SIDECHAIN: the stems and AUDIO IN into the key bus, as they come (ob_usb.cpp, bridge::sidechain_in)
-    sc::in_block(&f[0][0], (int)n, 12, 2, out::device().audio_in);   // the stems are IN 2..9
+    sc::in_block(b, k, 12, 2, out::device().audio_in);   // the stems are IN 2..9
+  if (out::meas::active())   // stereo=measure: MAIN L/R read back
+    for (unsigned i = 0; i < n; ++i) out::meas::in_frame(f[i][0], f[i][1]);
+  if (seq::cal_wanted()) seq::cal_audio(b + 2, k, 12, (int64_t)seq::frames());   // the latency click on its way back (bridge::cal_in)
   bool fx = sendfx_pi::On(), stems = masterfx_pi::WantStems();
   if (!fx && !stems) return;
   int32_t s[8][8];   // the voice stems: Rytm -> host channels 2..9 (track order)
@@ -345,6 +362,7 @@ bool engine_start(const EngineOpts& o, const MidiOut& out) {
   g_out.SetOutControl(&out::control);   // the voices' OUT routes (core/fx/out.h), as the Pi's kernel sets it
   g_out.SetMode(Output::kTracks);       // the Pi's default (out=tracks): each voice on its track's channel
   g_out.SetFifoTarget(o.fifo_target);
+  livein::set_fifo((int)o.fifo_target);   // LIVE IN's latency estimate, as the Pi's kernel sets it (bridge::livein_fifo)
   g_run = true;
   pthread_attr_t a;
   pthread_attr_init(&a);

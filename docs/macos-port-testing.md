@@ -184,3 +184,11 @@ user heard something like a vibrato rather than a plain dip on each kick. A gain
 it is the expected ducking on a held note (a dip and recovery every kick), or the key reaches the detector badly on the
 Mac. Not followed up. To check: mute BD (the wobble should stop), and MON (T1) should play a clean filtered kick;
 a wobble faster than the kicks, or a choppy MON key, points at the Mac's IN path. Then compare with a Pi.
+
+## 7. Open question: no popup for a page that is not here
+
+On the Mac (no recorder yet), UP + T11 / T12 / T13 do nothing visible. The Rytm sends them (`49 01 01 0B` / `0C` / `0D`
+seen on its MIDI port), and the core hides SAMPLE, POOL and PROJECT as it should without a recorder or the bundle feed
+(`page_samp.cpp samp_shown`, `page_pool.cpp pool_shown`, `page_project.cpp project_shown`). But `display_remote_page`
+should then pop up `SAMPLE: NOT HERE NOW`, and nothing showed. Not followed up: check whether the popup reaches the Rytm
+on the Mac, and on a Pi without a recorder.
