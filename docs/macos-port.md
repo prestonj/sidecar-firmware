@@ -66,7 +66,7 @@ the stalls were neither fewer nor shorter. The 16-read queue is what absorbs the
 | Delta | Pi | Mac | Why |
 |---|---|---|---|
 | IN transfers queued | 8 (`oburbs=8`) | 16 (`--reads`) | Measured on macOS: its USB stack sometimes holds both pipes' calls for 1.4 to 2.8 ms; 8 reads (1.2 ms) let the queue run dry, 16 (2.3 ms) absorbed every stall since. Adds no latency (a block is delivered as soon as it arrives) |
-| The SYSTEM page's status | Overbridge, underruns, 3 cores' load, the recorder, Ethernet / Wi-Fi, the IP address, U1..U5 | Overbridge and underruns only | Not filled in yet (`engine_mac.cpp status_tick`). Avoidable for the CPU load and U1..U5 |
+| The SYSTEM page's status | Overbridge, underruns, 3 cores' load, the recorder, Ethernet / Wi-Fi, the IP address, U1..U5 | Overbridge, underruns, one load figure (the engine thread, which does the three cores' work; the other two `-`), the recorder, U1..U5; no network | One engine thread; no web page or network on the Mac yet |
 | Boxes | Rytm MKII, Analog Four MKII, Digitakt (`device::by_usb`) | Rytm MKII only | Phase 1 scope |
 | A stock Rytm's notes (`notes=on`, off by default) | the note adapter plays PLAITS from them | not ported | Off by default on the Pi too, so no difference at the defaults |
 | Restart for another state folder | the Pi reboots | `sidecar-mac` restarts itself (`execv`) | No reboot on a Mac; the same as `sidecar_emu` |

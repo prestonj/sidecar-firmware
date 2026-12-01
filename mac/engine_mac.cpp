@@ -52,6 +52,7 @@ namespace mac {
 Output g_out;
 
 namespace {
+uint64_t g_busy_us;   // the engine passes' time since the start (status_tick)
 
 EngineOpts g_o;
 MidiOut g_midi;
@@ -196,14 +197,30 @@ void sendfx_watch(uint32_t ms) {
   if (g_o.verbose && sendfx_pi::On() && ms - stats_ms >= 5000) stats_ms = ms, sendfx_pi::Command("sendfx");
 }
 
+// The remote UI's SYSTEM page, once a second, filled as kernel.cpp's stats tick fills it: the Overbridge stream, the
+// underruns, the load (one engine thread does the Pi's three cores' work: its share of the second as the first figure,
+// the other two not measured), the recorder (rec_mac.h, the card thread's), U1..U5 (um::ui_view). No network yet.
 void status_tick() {
   static uint32_t said;
+  static uint64_t busy_was;
   uint32_t ms = now_ms();
   if (said && ms - said < 1000) return;
+  uint32_t span = said ? ms - (said & ~1u) : 0;
   said = ms | 1;
   ui::RemoteStatus st = {};
   st.ob = g_streaming ? 1 : 0;
   st.underruns = g_out.Underflows();
+  uint64_t busy = g_busy_us - busy_was;
+  busy_was = g_busy_us;
+  st.cpu[0] = span ? (int8_t)(busy / 10 / span > 100 ? 100 : busy / 10 / span) : -1;   // (busy us / (span ms * 1000)) %
+  st.cpu[1] = st.cpu[2] = -1;
+  unsigned secs = 0;
+  int rs = rec_ui_state(&secs);   // 0 off (idle), 1 armed, 2 recording; -1 no recorder
+  st.rec = rs < 0 ? 4 : rs == 2 ? 3 : rs == 1 ? 2 : 1;
+  st.rec_secs = secs;
+  um::UiView uv;
+  if (um::ui_view(&uv))
+    for (int i = 0; i < 5; i++) strncpy(st.user[i], uv.slot[i].name, sizeof st.user[i] - 1);
   ui::remote_status(st);
   sendfx_watch(ms);
 }
@@ -255,6 +272,7 @@ void* engine_thread(void*) {
     }
     uint32_t us = (uint32_t)(now_us() - t);
     if (us > g_st.pass_max_us) g_st.pass_max_us = us;
+    g_busy_us += us;   // the SYSTEM page's load (status_tick)
     // Nothing to do: wait a quarter of a render block's worth of a 256-frame FIFO. The transport takes 7 frames a
     // block; a 12-frame render block frees up every 250 us.
     if (!worked) usleep(250);
