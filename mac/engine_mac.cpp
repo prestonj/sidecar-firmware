@@ -43,6 +43,7 @@
 #include "ui/remote.h"
 #include "user/lists.h"
 #include "user/um.h"
+#include "um_host.h"
 
 using namespace core;
 
@@ -357,6 +358,7 @@ bool engine_start(const EngineOpts& o, const MidiOut& out) {
   }
   for (int k = 0; k < 2000 && (idle_prepare() || idle_save()); ++k) {
   }
+  um::begin(host_um_exec(), "/Plugins");   // the user machines: the card's /Plugins (um_pi.cpp; the arena is um_host.cpp's MAP_JIT)
   rec_init(o.card, o.log_sink);   // the recorder's memory and the boot scan of /Recordings, as the Pi's kernel after bridge::begin
   // The Rytm MKII's profile, as the Pi's driver sets it at a USB claim (core/device/device.cpp by_usb)
   const device::Profile* box = device::by_usb(0x1935, 0x0b48);

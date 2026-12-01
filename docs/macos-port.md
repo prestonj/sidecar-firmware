@@ -75,7 +75,7 @@ the stalls were neither fewer nor shorter. The 16-read queue is what absorbs the
 | The recorder's ring | `recbuf=MB` on the cmdline, else from the free heap | 256 MB (what a 4 GB Pi gets) | No cmdline on the Mac |
 | Take names | `<project>_<date>_<time>` once the web page has set the clock | `<project>_take-NNN` | The Pi's clock comes from its web page (`POST /time`), which the Mac does not have yet |
 | Quitting mid-take | (a power cut) | Ctrl-C leaves the take as a power cut would: the next start repairs it, the audio not yet written (up to 768 KB a file, about 5 s of a 24-bit channel) is lost | The Pi has no quit; a clean stop on quit would be Mac-only behaviour: not added |
-| Not ported yet | user machines from the card, the web page, the touchscreen, USB-C to a computer, Wi-Fi | - | Phase 2 and later (section 3); section 2 lists what the Mac will not have |
+| Not ported yet | the web page, the touchscreen, USB-C to a computer, Wi-Fi | - | Phase 2 and later (section 3); section 2 lists what the Mac will not have |
 
 ### Structure: the same behaviour, arranged differently
 
@@ -352,8 +352,13 @@ Still to do in Phase 2:
 - Compile the remaining Circle-free Pi files into `sidecar-mac`: the XY pad,
   morph, song, the remote views. For each Pi-only header they need, add a small Mac shim in `mac/` rather than
   editing the shared file.
-- User machines and user effects: point `core/host/um_host.cpp`'s loader at the card's plugin folder (Apple Silicon
-  only).
+- **User machines and user effects: done.** `engine_start` calls `um::begin(host_um_exec(), "/Plugins")` after
+  `engine_begin`, as `um_pi.cpp` does at boot; the code arena is the core's own Mac one (`core/host/um_host.cpp`, MAP_JIT,
+  Apple Silicon). The same `.a64.rmp` packages the Pi runs load here: with the repo's prebuilt test packages in the card's
+  `Plugins/`, `um: 2 packages in /Plugins` (two user effects) and `1 for the Rytm's list` (a test machine)
+  **[measured: fake Rytm]**. Not played on the Rytm yet (no musical package here: building one needs `aarch64-none-elf-gcc`
+  or Docker). Differences: the slot maps are written on the engine thread (`Exec::write_file` null), where the Pi queues
+  them to a core-0 task; the API 3 arena pool is the core's default, not `plugram=`.
 - Hot-plug: Phase 1 polls for the Rytm once a second and reopens after an unplug. IOKit notifications
   (`IOServiceAddMatchingNotification`) would make that immediate. The `device_restart` hook restarts the program
   (`execv`), as `sidecar_emu` does; an in-process restart can come later.
