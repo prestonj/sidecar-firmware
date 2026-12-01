@@ -70,7 +70,7 @@ the stalls were neither fewer nor shorter. The 16-read queue is what absorbs the
 | Boxes | Rytm MKII, Analog Four MKII, Digitakt (`device::by_usb`) | Rytm MKII only | Phase 1 scope |
 | A stock Rytm's notes (`notes=on`, off by default) | the note adapter plays PLAITS from them | not ported | Off by default on the Pi too, so no difference at the defaults |
 | Restart for another state folder | the Pi reboots | `sidecar-mac` restarts itself (`execv`) | No reboot on a Mac; the same as `sidecar_emu` |
-| Not ported yet | the recorder, LIVE IN, the sampler, insert FX, the looper, sidechain, GRANULAR's live input, the scope, user machines from the card, the web page, the touchscreen, USB-C to a computer, Wi-Fi | - | Phase 2 and later (section 3); section 2 lists what the Mac will not have |
+| Not ported yet | the recorder, LIVE IN, the sampler, the looper, sidechain, GRANULAR's live input, the scope, user machines from the card, the web page, the touchscreen, USB-C to a computer, Wi-Fi | - | Phase 2 and later (section 3); section 2 lists what the Mac will not have |
 
 ### Structure: the same behaviour, arranged differently
 
@@ -280,7 +280,7 @@ Left for Phase 2, found while building Phase 1 **[read]**:
 
 ### Phase 2: the rest of the engine. About 1 to 2 weeks.
 
-**Status: the send FX and the master chain are in, and the send FX play on hardware.** On the Rytm (OS 1.74, the Sidecar mods): TYPE and P2..P5 changes from the kit reached the core (SysEx 0x20), HALO, RINGS, CLOUDSEED and CRUSH ran at 0.6 to 0.9 % of one core, no underruns or ring drops, and HALO's return came back at about -13.5 dBFS (212/1000) from stems peaking at -13 dBFS **[measured]**. The effect is fed by each track's SFX1 / SFX2 send on its AMPLITUDE 2 page (AMP twice), not by the stock DELAY / REVERB sends.
+**Status: the send FX, the master chain and the insert FX are in, and the send and insert FX play on hardware.** On the Rytm (OS 1.74, the Sidecar mods): TYPE and P2..P5 changes from the kit reached the core (SysEx 0x20), HALO, RINGS, CLOUDSEED and CRUSH ran at 0.6 to 0.9 % of one core, no underruns or ring drops, and HALO's return came back at about -13.5 dBFS (212/1000) from stems peaking at -13 dBFS **[measured]**. The effect is fed by each track's SFX1 / SFX2 send on its AMPLITUDE 2 page (AMP twice), not by the stock DELAY / REVERB sends.
 
 **Done: the send FX and the master chain** (`pi/engine/sendfx_pi.cpp`, `masterfx_pi.cpp`, `spectrum_pi.cpp`, compiled
 unchanged). The Pi splits their work between core 0 (the USB side: cheap ring pushes and pops) and render core 2 (the
@@ -302,12 +302,18 @@ send / master FX commands at start, and `--in-burst AT:CH` puts a 50 ms tone on 
 0.5 s comes back on the MAIN FX pair (OUT 2/3, PRE) in stereo at about -17 dBFS, decays by more than 30 dB within a
 second, and leaves MAIN (0/1) untouched **[measured: fake Rytm]**.
 
+**Insert FX: no new code.** The voice chains (slots A, B, POST EQ) run inside the core's `render_voices`
+(`core/voices.cpp`), the bus chains in `sendfx_pi` and the master chain in `masterfx_pi`, all already in the build; the
+DELAY lines are static arrays on the Mac (`core/heap_buffers.h`: only the Pi places them). Checked on the Rytm: UP + FX
+opens the INSERT page, and a TYPE set on the PLAITS track is heard **[measured]**. Not checked: AMP (needs NAM captures in
+the card folder's `/NAM/`), SIDECHAIN. No automated test (see "Tech debt").
+
 To check on hardware: a SEND FX TYPE on the Rytm's kit, the tracks' FX1 send levels up, and the effect heard on the
 Rytm's tracks (its analog voices and the Sidecar's); the console's `sendfx` stats are not on the Mac yet.
 
 Still to do in Phase 2:
 
-- Compile the remaining Circle-free Pi files into `sidecar-mac`: insert FX, the recorder and playback, the XY pad,
+- Compile the remaining Circle-free Pi files into `sidecar-mac`: the recorder and playback, the XY pad,
   morph, song, the remote views, and feed the other IN consumers (LIVE IN, the sampler, sidechain, GRANULAR's live
   input, the scope). For each Pi-only header they need, add a small Mac shim in `mac/` rather than
   editing the shared file.
