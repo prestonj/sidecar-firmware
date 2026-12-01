@@ -17,7 +17,7 @@ struct ObStats {
   uint32_t read_max_us;     // the longest ReadPipeAsync call (queuing an IN read again) since the last take
   float in_peak[12];        // the Rytm's 12 channels to the host, the largest |sample| since the last take (0..1)
   bool streaming;
-  char state[96];           // waiting / streaming / why it stopped
+  char state[160];          // waiting / streaming / why it stopped
   char rt[96];
 };
 

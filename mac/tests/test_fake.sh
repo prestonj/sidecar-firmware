@@ -38,7 +38,7 @@ EOF
 
 # The send FX (Phase 2): HALO on FX 1, every track's send at 127, a 50 ms tone on the BD stem (IN 2) at 0.5 s. Its
 # return (P1 0: PRE) must come back on the MAIN FX pair (OUT 2/3) after the hit and decay, with MAIN (0/1) silent.
-./sidecar-mac --fake --card "$tmp/card" --seconds 3 --cmd sendfx=1:halo --cmd sendlvl=1:all:127 --in-burst 0.5:2 \
+./sidecar-mac --fake --verbose --card "$tmp/card" --seconds 3 --cmd sendfx=1:halo --cmd sendlvl=1:all:127 --in-burst 0.5:2 \
   --out-wav "$tmp/fx.wav" > "$tmp/fxlog" 2>&1
 grep -q "stopped after .*, 0 underruns" "$tmp/fxlog" || { echo "FAIL: send FX run: underruns or no clean stop"; tail -5 "$tmp/fxlog"; exit 1; }
 grep -q "sendfx: fx1 HALO" "$tmp/fxlog" || { echo "FAIL: --cmd sendfx=1:halo not applied"; exit 1; }

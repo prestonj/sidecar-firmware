@@ -8,6 +8,9 @@
 // streams audio but sends no trigs). --fake: no Rytm at all, a stand-in clock (fake_rytm.h); play it with --trig.
 // The card (the Pi's SD card) is a folder: ~/Library/Application Support/Sidecar/card unless --card says otherwise.
 #include <CoreFoundation/CoreFoundation.h>
+#include <ctype.h>
+#include <fcntl.h>
+#include <sys/file.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,14 +45,31 @@ bool mkdirs(const std::string& path) {   // mkdir -p
 
 // The core logs from the engine thread, which is real-time: a printf there is a blocking write to the terminal on
 // every trig. So a line goes into a lock-free byte ring and main prints it; a full ring drops the line (counted).
-// Without --verbose, the lines that come every second or every trig are left out.
+//
+// What is printed: by default only what needs attention (the core's own log has no levels, so a line is kept when it
+// reads like a problem: kWarnWords); with --verbose, everything, the per-second status line and the stall tables too.
 Spsc<char, 1u << 16> g_log;
 std::atomic<uint32_t> g_log_dropped{0};
 bool g_verbose;
 
+bool reads_like_a_problem(const char* line, int n) {
+  static const char* const kWarnWords[] = {"error", "fail",  "could not", "cannot", "can't",   "fault",   "warning",
+                                           "lost",  "refus", "missing",   "overrun", "underrun", "dropped", "timed out",
+                                           "timeout", "corrupt", "bad ", "full", "too long", "!"};
+  char b[512];
+  int k = n < (int)sizeof b - 1 ? n : (int)sizeof b - 1;
+  for (int i = 0; i < k; ++i) b[i] = (char)tolower((unsigned char)line[i]);
+  b[k] = 0;
+  // A word counts only at a word's start ("_default" is not a fault); "!" (a !NAME: a missing machine) anywhere.
+  for (const char* w : kWarnWords)
+    for (const char* p = strstr(b, w); p; p = strstr(p + 1, w))
+      if (w[0] == '!' || p == b || !isalnum((unsigned char)p[-1])) return true;
+  return false;
+}
+
 void log_sink(const char* line, int n) {
   if (n <= 0) return;
-  if (!g_verbose && (strstr(line, "rui: 2B ") || strstr(line, "trig voice "))) return;
+  if (!g_verbose && !reads_like_a_problem(line, n)) return;
   bool nl = line[n - 1] == '\n';
   if ((uint32_t)n + 1 > (1u << 16) - g_log.size()) {   // one producer (the engine thread), so the room cannot shrink
     ++g_log_dropped;
@@ -76,7 +96,8 @@ void watch_rt(const char* name, mach_port_t t, int* was, int64_t t0) {
   int now = mac::thread_running_rt(t);
   if (now < 0 || now == *was) return;
   if (*was >= 0 || !now)
-    printf("rt: the %s thread %s real-time at %.2f s\n", name, now ? "is back to" : "LOST", (mac::now_us() - t0) / 1e6);
+    printf("rt: %sthe %s thread %s real-time at %.2f s\n", now ? "" : "warning: ", name, now ? "is back to" : "LOST",
+           (mac::now_us() - t0) / 1e6);
   *was = now;
 }
 
@@ -87,13 +108,15 @@ void watch_rt(const char* name, mach_port_t t, int* was, int64_t t0) {
 // (the USB stack or the controller, or the Rytm).
 void print_stall(int64_t t0) {
   static mac::ObStall s;
-  static uint32_t printed;
   uint32_t seen = 0;
   if (!mac::ob_take_stall(&s, &seen)) return;
-  ++printed;
   const mac::ObRec& at = s.e[s.trigger];
-  printf("usb: stall at %.3f s, %u us without a completion (stall %u of %u seen); the completions around it:\n",
-         (at.at_us - t0) / 1e6, at.since_us, printed, seen);
+  uint32_t before_cb = s.trigger > 0 ? s.e[s.trigger - 1].cb_us : 0;   // a slow handler just before is the likely cause
+  char cause[96] = "";
+  if (before_cb > 500) snprintf(cause, sizeof cause, ", right after a completion that took %u us to handle", before_cb);
+  printf("usb: warning: stall at %.3f s, %u us without a completion%s (stall %u)%s\n", (at.at_us - t0) / 1e6,
+         at.since_us, cause, seen, g_verbose ? "; the completions around it:" : "");
+  if (!g_verbose) return;
   printf("usb:   %9s %7s %6s %6s %6s\n", "t (ms)", "since", "step", "queued", "cb us");
   for (int i = 0; i < s.n; ++i) {
     const mac::ObRec& e = s.e[i];
@@ -119,7 +142,8 @@ int usage(const char* me) {
   fprintf(stderr,
           "usage: %s [--card DIR] [--seconds S] [--fifo FRAMES (256)] [--reads N (16)] [--verbose]\n"
           "       %s --fake [--seconds S] [--trig AT:LEN:VOICE:NOTE]... [--all-off AT] [--in-burst AT:CH] [--out-wav FILE]\n"
-          "       both: [--cmd CMD]... (the Pi console's send / master FX commands at start, e.g. sendfx=1:halo)\n",
+          "       both: [--cmd CMD]... (the Pi console's send / master FX commands at start, e.g. sendfx=1:halo)\n"
+          "             [--verbose] (a status line a second, every core log line, the stall tables; else warnings only)\n",
           me, me);
   return 2;
 }
@@ -145,7 +169,7 @@ int main(int argc, char** argv) {
     auto next = [&]() -> const char* { return ++k < argc ? argv[k] : nullptr; };
     const char* v = nullptr;
     if (a == "--fake") fake = true;
-    else if (a == "--verbose") g_verbose = true;
+    else if (a == "--verbose") g_verbose = o.verbose = true;
     else if (a == "--card" && (v = next())) o.card = v;
     else if (a == "--seconds" && (v = next())) seconds = atof(v);
     else if (a == "--fifo" && (v = next())) o.fifo_target = (uint32_t)atoi(v);
@@ -168,6 +192,18 @@ int main(int argc, char** argv) {
   for (const char* d : {"", "/Samples", "/.rytm"})
     if (!mkdirs(o.card + d)) return fprintf(stderr, "sidecar-mac: cannot make the card folder %s%s\n", o.card.c_str(), d), 1;
 
+  // One copy at a time with the Rytm: a second one cannot get the Overbridge interfaces, but it would still talk to the
+  // Rytm over the shared MIDI port (a hello, the remote pages) and disturb the running one. The lock goes with the
+  // process. --fake touches neither USB nor MIDI, so test runs need no lock.
+  if (!fake) {
+    const char* tmp = getenv("TMPDIR");
+    std::string lock = std::string(tmp && *tmp ? tmp : "/tmp/") + "/sidecar-mac.lock";
+    int fd = open(lock.c_str(), O_RDWR | O_CREAT, 0600);
+    if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) {
+      fprintf(stderr, "sidecar-mac: another sidecar-mac is running with the Rytm; stop it first (or use --fake)\n");
+      return 1;
+    }
+  }
   signal(SIGINT, on_sig), signal(SIGTERM, on_sig);
   core::host_set_log_sink(log_sink);
   printf("sidecar-mac: card %s, FIFO target %u frames (%.1f ms), %s\n", o.card.c_str(), o.fifo_target,
@@ -193,7 +229,7 @@ int main(int argc, char** argv) {
       mac::midi_rescan_if_changed();
       mac::ObEvent ev;
       while (mac::ob_take_event(&ev))
-        printf("usb: %s at %.3f s: counter step %+d frames (7 is normal), %u us after the previous completion\n",
+        printf("usb: warning: %s at %.3f s: counter step %+d frames (7 is normal), %u us after the previous completion\n",
                ev.step > 7 ? "GAP" : "LATE", (ev.at_us - t0) / 1e6, ev.step, ev.since_us);
       print_stall(t0);
       watch_rt("USB", mac::ob_thread_port(), &g_usb_rt, t0);
@@ -205,39 +241,65 @@ int main(int argc, char** argv) {
     while (next <= t) next += 1000000;
     double dt = (t - last_t) / 1e6;
     last_t = t;
+    long long sec = (t - t0) / 1000000;
     mac::EngineStats e = mac::engine_stats_take();
+    uint32_t under = mac::g_out.Underflows();
     char fifo[96];
     snprintf(fifo, sizeof fifo, "fifo min %u under %u  render max %u us pass max %u us",
-             e.level_min == 0xFFFFFFFFu ? 0 : e.level_min, mac::g_out.Underflows(), e.render_max_us, e.pass_max_us);
+             e.level_min == 0xFFFFFFFFu ? 0 : e.level_min, under, e.render_max_us, e.pass_max_us);
+    // Warnings any second, verbose or not: a counter that moved since the last second
+    static uint32_t was_under, was_sx_drop, was_bytes_drop, was_log_drop;
+    if (under != was_under) printf("audio: warning: %u underruns at %lld s (%u in all): the FIFO ran dry\n", under - was_under, sec, under);
+    if (e.sysex_dropped != was_sx_drop || e.bytes_dropped != was_bytes_drop)
+      printf("midi: warning: from the Rytm, %u SysEx and %u bytes dropped in all\n", e.sysex_dropped, e.bytes_dropped);
+    if (g_log_dropped != was_log_drop) printf("sidecar-mac: warning: %u log lines dropped in all\n", (unsigned)g_log_dropped);
+    was_under = under, was_sx_drop = e.sysex_dropped, was_bytes_drop = e.bytes_dropped, was_log_drop = g_log_dropped;
+    static bool said_rt;   // the real-time requests: a refusal is a warning; what was granted, verbose only
+    if (!said_rt) {
+      said_rt = true;
+      char trt[96];   // copied: the stats struct is a temporary
+      snprintf(trt, sizeof trt, "%s", fake ? mac::fake_stats_take().rt : mac::ob_stats_take().rt);
+      if (g_verbose || strstr(e.rt, "REFUSED") || strstr(trt, "REFUSED"))
+        printf("sidecar-mac: %sengine thread %s; %s thread %s\n", strstr(e.rt, "REFUSED") || strstr(trt, "REFUSED") ? "warning: " : "",
+               e.rt, fake ? "fake Rytm" : "USB", trt);
+    }
     if (fake) {
       mac::FakeStats f = mac::fake_stats_take();
+      static uint32_t was_late;
+      if (f.late != was_late) printf("fake: warning: %u blocks late at %lld s (the thread woke too late)\n", f.late - was_late, sec);
+      was_late = f.late;
       float vp = 0;
       for (int c = 4; c < 12; ++c) vp = f.out_peak[c] > vp ? f.out_peak[c] : vp;
-      printf("%4lld s  fake %5.0f blocks/s late %u (max %u us)  %s  voices peak %.1f dBFS\n", (long long)((t - t0) / 1000000),
-             (f.blocks - last_blocks) / dt, f.late, f.max_late_us, fifo, peak_db(vp));
+      if (g_verbose)
+        printf("%4lld s  fake %5.0f blocks/s late %u (max %u us)  %s  voices peak %.1f dBFS\n", sec,
+               (f.blocks - last_blocks) / dt, f.late, f.max_late_us, fifo, peak_db(vp));
       last_blocks = f.blocks;
     } else {
       mac::ObStats s = mac::ob_stats_take();
       mac::MidiStats m = mac::midi_stats();
-      if (!s.streaming) printf("%4lld s  usb: %s  midi: %s\n", (long long)((t - t0) / 1000000), s.state,
-                               m.have_in && m.have_out ? m.in_name : "no Rytm port");
-      else {
+      // State changes, said once each: the USB link's state, the Rytm's MIDI port, its hello
+      static std::string was_state;
+      static int was_port = -1;
+      static uint32_t was_hellos, was_err, was_starved;
+      if (was_state != s.state) printf("usb: %s\n", s.state), was_state = s.state;
+      int port = m.have_in && m.have_out;
+      if (port != was_port) printf("midi: %s%s\n", port ? "the Rytm's port: " : "no Rytm MIDI port", port ? m.in_name : ""), was_port = port;
+      if (e.hellos != was_hellos) printf("rytm: hello: the Sidecar is connected\n"), was_hellos = e.hellos;
+      uint32_t err = s.in_err + s.out_err;
+      if (err != was_err) printf("usb: warning: %u transfer errors in all (IN %u, OUT %u)\n", err, s.in_err, s.out_err), was_err = err;
+      if (s.out_starved != was_starved)
+        printf("usb: warning: no free OUT transfer %u times in all\n", s.out_starved), was_starved = s.out_starved;
+      if (g_verbose && s.streaming) {
         float rp = 0, sp = 0;   // the Rytm's MAIN (IN 0/1), and its voice stems (IN 2..9: the send FX's input)
         for (int c = 0; c < 2; ++c) rp = s.in_peak[c] > rp ? s.in_peak[c] : rp;
         for (int c = 2; c < 10; ++c) sp = s.in_peak[c] > sp ? s.in_peak[c] : sp;
         printf("%4lld s  usb %5.0f blocks/s gaps %u late %u err %u/%u starved %u max gap %u us cb max %u us (write %u read %u)  %s  midi in "
                "%u out %u notes/cc %u hellos %u trigs %u  rytm main %.1f stems %.1f dBFS\n",
-               (long long)((t - t0) / 1000000), (s.in_blocks - last_blocks) / dt, s.gaps, s.late, s.in_err,
-               s.out_err, s.out_starved, s.max_gap_us, s.cb_max_us, s.write_max_us, s.read_max_us, fifo, e.sysex_in,
-               m.sysex_out, e.channel_in, e.hellos, e.trigs, peak_db(rp), peak_db(sp));
-        last_blocks = s.in_blocks;
+               sec, (s.in_blocks - last_blocks) / dt, s.gaps, s.late, s.in_err, s.out_err, s.out_starved, s.max_gap_us,
+               s.cb_max_us, s.write_max_us, s.read_max_us, fifo, e.sysex_in, m.sysex_out, e.channel_in, e.hellos,
+               e.trigs, peak_db(rp), peak_db(sp));
       }
-    }
-    static bool said_rt;
-    if (!said_rt) {
-      said_rt = true;
-      printf("sidecar-mac: engine thread %s; %s thread %s\n", e.rt, fake ? "fake Rytm" : "USB",
-             fake ? mac::fake_stats_take().rt : mac::ob_stats_take().rt);
+      last_blocks = s.in_blocks;
     }
   }
 

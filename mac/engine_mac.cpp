@@ -185,7 +185,7 @@ void sendfx_watch(uint32_t ms) {
     }
     was = v, have = true;
   }
-  if (sendfx_pi::On() && ms - stats_ms >= 5000) stats_ms = ms, sendfx_pi::Command("sendfx");
+  if (g_o.verbose && sendfx_pi::On() && ms - stats_ms >= 5000) stats_ms = ms, sendfx_pi::Command("sendfx");
 }
 
 void status_tick() {

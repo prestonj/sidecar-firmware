@@ -217,7 +217,7 @@ Intf open_interface(int number, uint8_t ep, UInt8* pipe) {
   if (!intf) return set_state("IOUSBInterfaceInterface942 not available"), nullptr;
   IOReturn r = (*intf)->USBInterfaceOpen(intf);
   if (r != kIOReturnSuccess) {
-    set_state(r == kIOReturnExclusiveAccess ? "the Overbridge interfaces are busy: quit Elektron's Overbridge Engine"
+    set_state(r == kIOReturnExclusiveAccess ? "warning: the Overbridge interfaces are busy: another program has them (Elektron's Overbridge Engine, or another sidecar-mac)"
                                             : "could not open the Rytm's Overbridge interface");
     (*intf)->Release(intf);
     return nullptr;
@@ -290,7 +290,7 @@ void* ob_thread(void*) {
   request_rt_block(g_st.rt, sizeof g_st.rt);
   CFRunLoopRef rl = CFRunLoopGetCurrent();
   while (g_run) {
-    if (!g_st.streaming && strncmp(g_st.state, "the Overbridge", 14) && strncmp(g_st.state, "the Rytm went", 13))
+    if (!g_st.streaming && !strstr(g_st.state, "busy") && !strstr(g_st.state, "went away"))   // those stay until it changes
       set_state("waiting for an Analog Rytm MKII in OVERBRIDGE mode");
     if (!stream_once(rl))
       for (int k = 0; k < 10 && g_run; ++k) usleep(100000);   // look again in a second

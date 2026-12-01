@@ -31,6 +31,7 @@ struct EngineOpts {
   std::vector<Trig> trigs;
   double all_off = -1;            // --all-off AT: every voice's sequencer notes off
   std::vector<std::string> cmds;  // --cmd: the Pi console's send FX / master FX commands, run at start (sendfx=1:halo)
+  bool verbose = false;           // --verbose: the send FX stats every 5 s while an FX is on
 };
 
 // Out to the Rytm (the MIDI side): set before engine_start. Called on the engine thread.
