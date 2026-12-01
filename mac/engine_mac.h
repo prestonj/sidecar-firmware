@@ -1,0 +1,65 @@
+// mac/engine_mac.h - the Sidecar engine on a Mac: one engine thread doing what the Pi's control core does (the ticks,
+// rendering the voices to the output FIFO's target, one idle step), fed by a transport (ob_iokit: the Rytm over USB;
+// fake_rytm: a stand-in clock) and the Rytm's SysEx (midi_coremidi). docs/macos-port.md, phase 1.
+//
+// Threads and who touches what:
+//   engine thread    everything in core:: (core/engine.h: single-threaded), Output::Push
+//   transport thread Output::Pull and Output::Reset (the FIFO's consumer side), its own counters
+//   CoreMIDI thread  midi_bytes_in (a lock-free byte queue into the engine thread), nothing else
+#pragma once
+#include <mach/mach_types.h>
+#include <stdint.h>
+
+#include <string>
+#include <vector>
+
+#include "output.h"
+
+namespace mac {
+
+extern Output g_out;   // the voices' FIFO toward the transport (pi/engine/output.h)
+
+struct Trig {          // --trig: a note on a voice at a time of the engine's own clock, as sidecar_emu's
+  double at, len;
+  int voice, note;
+  bool on, off;
+};
+
+struct EngineOpts {
+  std::string card;               // the folder standing in for the Pi's SD card
+  uint32_t fifo_target = 256;     // frames (5.3 ms): sidecar_emu's value; Phase 0 measured gaps of 0.61 ms at most
+  std::vector<Trig> trigs;
+  double all_off = -1;            // --all-off AT: every voice's sequencer notes off
+};
+
+// Out to the Rytm (the MIDI side): set before engine_start. Called on the engine thread.
+struct MidiOut {
+  void (*sysex)(const uint8_t* m, int n) = nullptr;
+  void (*short_msg)(uint8_t st, uint8_t a, uint8_t b) = nullptr;
+};
+
+bool engine_start(const EngineOpts& o, const MidiOut& out);   // hooks, engine_begin, the Rytm's profile, the thread
+void engine_stop();                                           // joins the thread, then lets the saves settle
+bool engine_restart_wanted();                                 // the core asked for a restart (another state folder)
+mach_port_t engine_thread_port();                             // for main's real-time check (MACH_PORT_NULL: not running)
+
+// Any one thread (CoreMIDI's): the Rytm's MIDI bytes as they came, in order (SysEx, channel messages, realtime),
+// queued for the engine thread, which parses them as the Pi does. False: no room, the bytes dropped (counted).
+bool midi_bytes_in(const uint8_t* m, int n);
+
+// Read by main's status line (plain counters; racy reads are fine for a display)
+struct EngineStats {
+  uint64_t blocks;                        // render blocks pushed
+  uint32_t sysex_in, sysex_dropped, sysex_out, hellos, trigs;
+  uint32_t channel_in;                    // the Rytm's channel messages (pad notes, note-offs, CCs) into the engine
+  uint32_t bytes_dropped;                 // MIDI bytes lost to a full ring
+  uint32_t render_max_us, pass_max_us;    // since the last take
+  uint32_t level_min;                     // the FIFO's lowest level since the last take
+  char rt[96];                            // what the engine thread's real-time request got
+};
+EngineStats engine_stats_take();          // resets the "since the last take" fields
+
+// The transport's view, for the remote status (the Rytm's SYSTEM page) and the status line
+void engine_set_streaming(bool on);
+
+}  // namespace mac

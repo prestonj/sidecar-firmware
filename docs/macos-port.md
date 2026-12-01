@@ -9,9 +9,12 @@ shows CONNECTED, Sidecar machines and effects play from the Rytm's sequencer wit
 machines can be added (phases 1 and 2). The web page and a Mac app (phases 3 and 4) make it nicer; anything past that
 is a bonus (section 6).
 
-Status: Phase 0 is done and passed (section 3). Phase 0a: the core builds and its tests pass on an Apple Silicon Mac.
-Phase 0b: a 10-minute Overbridge stream over IOKit was clean. Nothing past that has been built yet. Claims are tagged
+Status: Phase 0 is done and passed (section 3); Phase 1 is built and passes its tests without a Rytm, and waits for a Rytm with the Sidecar mods. Phase 0a: the core builds and its tests pass on an Apple Silicon Mac.
+Phase 0b: a 10-minute Overbridge stream over IOKit was clean. Claims are tagged
 **[read]** (seen in the source), **[inferred]** (reasoned from it), **[measured]** or **[unknown]** (must be measured).
+
+Hardware testing turned up issues for upstream too (a CHRO note the Rytm keeps re-triggering, the double stop
+skipping the pads' channel): docs/macos-port-testing.md has them, with draft bug reports.
 
 ## 1. Why this is feasible
 
@@ -125,8 +128,14 @@ the counters around it (`! GAP`, `! LATE`, `! DUP`).
 real-time thread, a shallow queue (8 x 1, 1.2 ms) streamed for 10 minutes without a fault, and its worst completion gap
 (0.61 ms) is half the queue. libusb, with a queue eight times deeper, lost 64 blocks to an 18.7 ms stall in its own
 10 minutes, and failed the shallow queue four times in 2 minutes. That supports the inference that the stalls come
-from libusb's internal run-loop thread, not from the USB stack below it **[measured comparison]**. The back-15 /
-forward-17 bursts appear only with libusb, so they are probably libusb's too **[inferred]**.
+from libusb's internal run-loop thread, not from the USB stack below it **[measured comparison]**.
+
+**Correction (Phase 1, on hardware):** the back-15 / forward-17 bursts are **not** libusb's. `sidecar-mac` on IOKit
+showed the same pattern after a 5.07 ms stall: six alternating steps of +119 and -105 frames within 7 ms, then a clean
+stream **[measured]**. They follow any stall longer than the queue, whatever the host library. The likely cause is
+the Rytm's own transmit buffer: while the host stops reading, the Rytm keeps writing a ring of about 16 blocks, and the
+first reads afterwards alternate between old and new blocks 16 apart **[inferred from the pattern: +17 and -15 blocks
+average to +1]**.
 
 How `ob_probe_iokit` works: `IOUSBInterfaceInterface942` opens interfaces 1 and 2 beside CoreMIDI (matching needs
 `bConfigurationValue` with the vendor, product and interface number), selects alt 3, and puts both interfaces' async
@@ -142,25 +151,78 @@ What this means for Phase 1:
 - **Robustness:** the engine should still check each IN block's counter and treat a step other than +7 as a gap
   rather than play blocks blindly. libusb showed what a stalled stream looks like when it comes back.
 
-### Phase 1: `sidecar-mac`, a headless engine. About 1 to 2 weeks.
+### Phase 1: `sidecar-mac`, a headless engine.
 
 A command-line program that makes sound on a real Rytm.
 
-- New folder `mac/`, with its own `Makefile` that reuses `core/`'s `CORE_SRC` and `libengines.a`, as `sidecar-emu` does.
-- Factor `tools/sidecar_emu.cpp`'s engine loop (`render_block`, `control_tick`, `screen_tick`, `pull`) into a
-  transport-independent unit. Keep `sidecar-emu` working on top of it, so the emulator tests still cover the shared
-  code.
-- `mac/ob_iokit.cpp`: the transport from 0b (`ob_probe_iokit.c`, not libusb: see the results), feeding
-  `Output::Pull` from the IN completion on the real-time thread (one OUT block per IN block, as `ob_usb.cpp` does).
-- `mac/midi_coremidi.cpp`: SysEx in to `engine_sysex`, `hooks.to_rytm` out through a lock-free queue.
-- Choose the device profile from the real USB ID: `device::by_usb(0x1935, 0x0b48)`. `sidecar_emu` hard-codes the A4.
-- Threads: a USB thread (time-constraint), a render thread that keeps `Output`'s FIFO at its target, and a control
-  thread (ticks, `idle_prepare` / `idle_save` / `idle_stream`, file I/O). Start with FIFO target 256 frames (5.3 ms,
-  `sidecar_emu`'s value) and raise it if 0b's jitter calls for it.
-- Card folder: `~/Library/Application Support/Sidecar/card` by default, `--card DIR` to override. Unzip the release's
-  starter zip into it for samples and content.
-- **Pass:** a Rytm on the patched OS shows CONNECTED. PLAITS on a track plays from the Rytm's sequencer. No
-  underruns over 30 minutes. The remote pages open on the Rytm's screen.
+**Status: built, passing its no-hardware tests, and playing on a real Rytm.** First hardware run (Rytm MKII, OS 1.74
+with the Rytm firmware 0.5.2): the Rytm's hello arrived, SysEx flowed both ways, the stream ran at 6857 blocks a second
+with 0 gaps, 0 errors and 0 underruns (completion gaps under 0.42 ms), and PLAITS played from the Rytm's sequencer with
+no dropouts heard **[measured]**. After 11 minutes of a sequenced PLAITS track: 872 trigs, 0 underruns, 0 USB errors,
+OUT never short, render 3 to 5 us a block, the voice back on the Rytm's main mix at about -15 dBFS. But `gaps 2 late 2`:
+completion gaps reached 1.71 ms a few times, past the 1.2 ms that 8 queued reads cover (the 10-minute probe's worst
+was 0.61 ms; the engine, CoreMIDI and the terminal log add load) **[measured]**. Changes made after it: 16 reads by
+default (2.3 ms; no latency added: a block is delivered as soon as it arrives), each gap or late block printed with its
+time and the completion gap before it, and the core's log moved off the real-time engine thread (it printed to the
+terminal from it on every trig) through a lock-free ring, with the per-second and per-trig lines hidden unless
+`--verbose`. Still to check for the pass below: a 30-minute session at 16 reads, the remote pages, both start orders
+and a replug.
+
+```
+make -C core engines && make -C core lib      # once: the core's library
+make -C mac sidecar-mac && make -C mac test   # ends with MAC FAKE TEST PASS
+mac/sidecar-mac                               # with a Rytm: OVERBRIDGE mode, Overbridge Engine quit
+mac/sidecar-mac --fake --seconds 5 --trig 0.5:1:0:48 --out-wav /tmp/out.wav   # no Rytm: a stand-in clock
+```
+
+What is in `mac/` **[read: the code]**:
+
+| File | What |
+|---|---|
+| `sidecar_mac.cpp` | `main`: options, the card folder (`~/Library/Application Support/Sidecar/card` unless `--card`), a status line a second, Ctrl-C, the restart the core asks for (`execv`, as `sidecar_emu`) |
+| `engine_mac.{h,cpp}` | The engine thread: the Pi control core's pass (`pi/engine/cores.cpp`): the ticks of `bridge.cpp tick()`, render to the FIFO's target, one idle step (`idle_prepare` / `idle_save` / `idle_stream`, `um::idle`, `lists::idle`). The Rytm MKII's profile (`device::by_usb(0x1935, 0x0b48)`), TRACKS mode, `out::control`. SysEx from CoreMIDI arrives through a lock-free byte ring, so every `core::` call stays on this one thread (`core/engine.h`'s rule) |
+| `ob_iokit.{h,cpp}` | The Overbridge stream: Phase 0's IOKit design (8 reads of 1 block, a real-time run loop), OUT frames from `Output::Pull`, `Output::Reset` at each new stream. Waits for the Rytm, streams, and goes back to waiting when it is unplugged (a replug reopens it) |
+| `midi_coremidi.{h,cpp}` | The Rytm's USB MIDI by name: SysEx in to the engine's ring, the engine's SysEx and plain MIDI out. Reconnects when the MIDI setup changes |
+| `fake_rytm.{h,cpp}` | A stand-in for the Rytm's clock: a real-time thread takes 7 frames every 145.8 us; `--out-wav` writes the 12 channels |
+| `rt.h` | The clock and the time-constraint requests (USB thread: a block's period; engine thread: 1.33 ms) |
+| `tests/test_fake.sh` | `make -C mac test`: two trigs through the fake Rytm, checked on their channels in the WAV |
+
+Built against `core/build/libcore.dylib` and `pi/engine/output.cpp`, as `sidecar-emu` is. The core's `-D` flags are
+read from `core/Makefile` at build time, so the Mac build cannot drift from the library's configuration. No shared
+file outside `mac/` changed. One change from the plan above: `tools/sidecar_emu.cpp` was **not** refactored. Its loop
+is synchronous on the emulator's clock, the Mac's is threaded on the Rytm's; sharing it would have changed a file the
+emulator suites depend on, which cannot be run here.
+
+Measured with the fake Rytm (Apple Silicon MacBook Pro) **[measured]**:
+
+| Run | Result |
+|---|---|
+| 2 trigs, 4 s, WAV checked | Voice 0 on channel 4 at 0.5 s, voice 2 on channel 5 at 2.0 s (the Rytm's voice table), MAIN silent, 0 underruns |
+| 8 voices, a trig every 0.25 s, 30 s, FIFO 256 (5.3 ms) | 0 underruns; render 15 to 19 us a 12-frame block (the budget is 250 us); FIFO never below 231 |
+| The same, FIFO 64 (1.3 ms) | 0 underruns; FIFO never below 39 |
+| USB mode, Rytm off, 3 s | "waiting for an Analog Rytm MKII in OVERBRIDGE mode", no MIDI port, clean stop |
+
+Not covered yet: the real Rytm. The fake Rytm sends no hello and no SysEx; only a Rytm with the Sidecar mods (or
+analog-emu running a patched OS through `sidecar_emu`) exercises the protocol. The trigs above went in through
+`inst::seq_on`, as `sidecar_emu --trig` does, which plays each voice's default machine.
+
+**Pass (needs a patched Rytm):** the Rytm shows CONNECTED. PLAITS on a track plays from the Rytm's sequencer. No
+underruns over 30 minutes. The remote pages open on the Rytm's screen. Start order: both (Rytm first and Sidecar first;
+the core asks for a hello again, `ui::rehello_tick`). Unplug and replug the Rytm while running.
+
+Left for Phase 2, found while building Phase 1 **[read]**:
+
+- **The Rytm's audio into the engine.** IN blocks are only metered. The send FX, master FX, LIVE IN, the sampler and
+  the recorder all take the Rytm's IN channels on the Pi (`pi/engine/ob_usb.cpp` feeds `sendfx_pi`, `masterfx_pi`,
+  `rec_pi` and the core's `samp_in`). Until then the send effects have no input.
+- ~~Plain MIDI from the Rytm~~ **Done in Phase 1** after a held note on hardware: with only the SysEx passed on, the
+  pads' note-offs never reached the engine, so a PLAITS track kept an old note (its pitch came back when a pad was
+  released), and the double stop (CC 120 / 123) cleared nothing. CoreMIDI now hands the whole byte stream to the
+  engine thread, which parses it with the Pi's own `pi/engine/midi_in.cpp` and routes it as the Pi's control core
+  does: every byte to `rytm_dump`, `patwrite` and `song` first, channel messages to `lfo::midi_in`, `learn::midi` and
+  `poly::midi` (which releases a channel's held notes on CC 120 / 123), realtime bytes to `midim::realtime`. Still
+  Phase 2: the send FX's own all-sound-off on CC 120 (`sendfx_pi`) and the recorder's transport (`rec_pi`).
+- **The Rytm's transport for the recorder** (`hooks.transport`) is not set.
 
 ### Phase 2: the rest of the engine. About 1 to 2 weeks.
 
@@ -169,8 +231,12 @@ A command-line program that makes sound on a real Rytm.
   editing the shared file.
 - User machines and user effects: point `core/host/um_host.cpp`'s loader at the card's plugin folder (Apple Silicon
   only).
-- Hot-plug: IOKit matching and termination notifications (`IOServiceAddMatchingNotification`) for unplug and replug.
-  Handle the `device_restart` hook by restarting the engine in-process.
+- Hot-plug: Phase 1 polls for the Rytm once a second and reopens after an unplug. IOKit notifications
+  (`IOServiceAddMatchingNotification`) would make that immediate. The `device_restart` hook restarts the program
+  (`execv`), as `sidecar_emu` does; an in-process restart can come later.
+- Testing with the Rytm's OS but no Rytm: analog-emu (github.com/trigcondition/analog-emu, MIT) boots your own OS
+  file, stock or patched, and `core/build/sidecar_emu` runs the real engine against it over TCP. That is the way to
+  try the patched OS before flashing it.
 - **Pass:** the Pi's feature checklist (`What works now` on the docs site) runs on the Mac, excluding section 2's
   dropped items.
 
