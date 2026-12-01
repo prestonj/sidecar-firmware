@@ -2,9 +2,9 @@
 // unchanged; Circle and FatFs from mac/shim). The Pi runs rec_pi's card side in core 0's loop; core 0's other job, the
 // USB stream, is the Mac's real-time USB thread, which must never wait on a file, so the card side gets its own
 // thread here (normal priority): the console's rec= / play= commands (core 0's on the Pi), then core 0's loop's card
-// steps in its order, as far as the Mac has them: rec_pi::Poll, the sampler's (bridge::samp_poll). Not here yet: the card
-// queue's service (cardq::set_worker: without it a request runs on its caller's thread), the looper's KEEP, project
-// bundles, the sample library's hashing.
+// steps in its order, as far as the Mac has them: the card queue's service (cardq::set_worker on, as the Pi's cardq=1
+// default), rec_pi::Poll, the sampler's (bridge::samp_poll). Not here: project bundles and the sample library's hashing
+// (not ported), the looper's KEEP (the looper is off in 0.5.2).
 #pragma once
 #include <string>
 #include <vector>

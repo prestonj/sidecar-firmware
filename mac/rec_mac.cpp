@@ -7,6 +7,7 @@
 #include <atomic>
 
 #include "rec_pi.h"   // pi/engine (its <circle/string.h> from mac/shim)
+#include "msamp/cardq.h"
 #include "samp/autosamp.h"
 #include "samp/sampler.h"
 
@@ -21,19 +22,28 @@ std::vector<std::string> g_cmds;
 std::atomic<int> g_ui_state{-1};
 std::atomic<unsigned> g_ui_secs{0};
 
+// bridge::card_service: up to n of the card queue's requests (core/msamp/cardq.h)
+int card_service(int n) {
+  int k = 0;
+  while (k < n && core::cardq::service()) ++k;
+  return k;
+}
+
 void* run(void*) {
   pthread_setname_np("sidecar-card");
   for (const std::string& c : g_cmds) rec_pi::Command(c.c_str());
-  while (g_run.load(std::memory_order_relaxed)) {
-    rec_pi::Poll();   // one 64 KB piece at most a call (recorder.h)
+  while (g_run.load(std::memory_order_relaxed)) {   // kernel.cpp's core-0 loop, its card steps in its order
+    int k = card_service(8);   // the streams' card requests first
+    rec_pi::Poll();            // the recorder's ring to the card: one 64 KB piece at most a call (recorder.h)
     {
       unsigned secs;
       int st = rec_pi::UiState(&secs);   // (the SYSTEM page's: core 0's on the Pi, read here for the engine thread)
       g_ui_secs = secs, g_ui_state = st;
     }
-    core::samp::poll();   // SAMPLING / the AUTO-SAMPLER: a take's step (bridge::samp_poll)
-    core::samp::asamp_poll();
-    usleep(1000);
+    k += card_service(8);
+    bool s = core::samp::poll();   // SAMPLING / the AUTO-SAMPLER: a take's step (bridge::samp_poll)
+    s = core::samp::asamp_poll() || s;
+    if (!k && !s) usleep(500);     // idle: the queue is looked at again within half a millisecond
   }
   return nullptr;
 }
@@ -49,12 +59,16 @@ bool rec_start(const std::vector<std::string>& cmds) {
   g_cmds = cmds;
   g_run = true;
   if (pthread_create(&g_thread, nullptr, run, nullptr) != 0) return g_run = false, false;
+  core::cardq::set_worker(true);   // the card queue's requests now wait for this thread (kernel.cpp: cardq=1, the default)
   return true;
 }
 
 void rec_stop() {
   if (!g_run.exchange(false)) return;
+  core::cardq::set_worker(false);   // from now on a request runs on its caller's thread again
   pthread_join(g_thread, nullptr);
+  while (card_service(64)) {        // any still queued: done before the program ends
+  }
 }
 
 int rec_ui_state(unsigned* secs) {
