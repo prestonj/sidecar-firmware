@@ -13,7 +13,6 @@
 #include "../rt.h"
 
 #include "bridge.h"        // pi/engine: RuiRec, RuiPlay and the declarations copied below
-#include "bundle_pi.h"
 #include "fsweb.h"
 #include "stor_pi.h"
 #include "msamp/cardq.h"
@@ -67,9 +66,6 @@ extern "C" int core_snprintf(char* out, size_t n, const char* fmt, ...) {
 // ---- stubs: Pi parts the Mac has none of
 namespace stor_pi {
 void Transport(u8) {}   // the storage bench (stor=bench): not on the Mac
-}
-namespace bundle_pi {
-void transport(uint8_t) {}   // project bundles: not on the Mac yet
 }
 namespace fsweb {
 bool live_take(const char*, const char*) { return false; }   // the web page's /fs: not on the Mac (rec_pi::TakeBusy is its only caller)

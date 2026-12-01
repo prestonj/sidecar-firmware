@@ -86,7 +86,7 @@ the stalls were neither fewer nor shorter. The 16-read queue is what absorbs the
 | Core 0's USB interrupt handles IN and fills OUT in the same context | One USB thread handles IN and fills OUT in the same completion | The same arrangement on a thread. (A separate OUT thread was tried and dropped: it did not reduce the stalls, see the IN transfers row) |
 | Circle's xHCI driver, patched (URB queue) | IOKit's USB user client | The platform |
 | USB MIDI read and written directly on the Rytm's endpoints, the sends through `UsbMidiMerge` | CoreMIDI (shared with other apps); the engine's sends go straight to `MIDISend` | The platform: CoreMIDI owns the Rytm's MIDI interface on a Mac. The parsing and routing are the Pi's (`midi_in.cpp`, `cores.cpp`'s callbacks) |
-| Core 0's loop: the card's steps (the card queue, `rec_pi::Poll`, the looper's KEEP, bundles, the library, `samp_poll`) | A card thread (`mac/rec_mac.cpp`, normal priority): the card queue's service (`cardq::set_worker`, as the Pi's `cardq=1` default), `rec_pi::Poll`, the sampler's poll, the console's `rec=` / `play=` | Core 0's other job, the USB stream, is the real-time USB thread, which must never wait on a file. Not on the card thread yet: bundles, the library; the looper is off in 0.5.2 |
+| Core 0's loop: the card's steps (the card queue, `rec_pi::Poll`, the looper's KEEP, bundles, the library, `samp_poll`) | A card thread (`mac/rec_mac.cpp`, normal priority): the card queue's service (`cardq::set_worker`, as the Pi's `cardq=1` default), `rec_pi::Poll`, the sampler's poll, a bundle's step (`bundle_pi`), the sample library's (`lib_pi`), the console's `rec=` / `play=` | Core 0's other job, the USB stream, is the real-time USB thread, which must never wait on a file. The looper's KEEP is not there: the looper is off in 0.5.2 |
 | Circle and FatFs under `rec_pi.cpp` | `mac/shim/`: Circle's logger, timer, string, memory and options; FatFs over the card folder (`SD:/x` is the card's `x`, other drives never mounted) | `rec_pi.cpp`, `recorder.cpp`, `rec_play.cpp` and `stor_vol.cpp` compile unchanged |
 | The card is an SD card (FatFs, `cardq` on core 0) | A folder (`core/host/platform_host.cpp`) | The core's own Mac port |
 | The kernel compiles the core with `CORE_POLY`, `CORE_MSAMP`; `core/sidecar_features.h` sets the rest (0.5.2: the looper off, the morph on) | `mac/Makefile` compiles the core the same way into `mac/build/core` | Not `core/build/libcore.dylib`: that is the core's test build (`CORE_UI_TOOLS`: text-fit and overlap checks on every remote frame; `SIDECAR_LOOPER` and `SIDECAR_MORPH` forced on). Until this change the Mac linked it, so its core had the looper switched on, unlike the Pi release. The looper (`loop_pi`) is not ported: it is off in 0.5.2 (`docs/looper.md`) |
@@ -110,7 +110,10 @@ They observe and report, and change nothing the engine does.
 - **Copies and stubs for `rec_pi.cpp`** (`mac/shim/shim_mac.cpp`): eight `bridge::` functions copied from
   `pi/engine/bridge.cpp` (the REC page's and playback's state, `card_busy`, `project`, `samp_transport`), which can fall
   behind upstream the same way; stubs for Pi parts the Mac lacks (`stor_pi::Transport`, the storage bench;
-  `bundle_pi::transport`; `fsweb::live_take`, the web page's).
+  `fsweb::live_take`, the web page's).
+- **Hosted Pi files compiled from copies** (`mac/build/pi/`: `lib_pi.cpp`, `bundle_pi.cpp`): byte copies made at build
+  time, so their `#include "core_port.h"` finds the core's Mac port instead of `pi/engine/core_port.h` beside them, as
+  `pi/engine/tests/Makefile` does for `ob_usb.cpp`. The sources are unchanged; a Pi file added this way needs the same.
 
 ## 3. Phases
 
@@ -359,6 +362,12 @@ Still to do in Phase 2:
   **[measured: fake Rytm]**. Not played on the Rytm yet (no musical package here: building one needs `aarch64-none-elf-gcc`
   or Docker). Differences: the slot maps are written on the engine thread (`Exec::write_file` null), where the Pi queues
   them to a core-0 task; the API 3 arena pool is the core's default, not `plugram=`.
+- **The sample library and project bundles: done.** `pi/engine/lib_pi.cpp` and `bundle_pi.cpp` (hosted: compiled with the
+  core) run on the card thread in core 0's order (`bundle_pi::poll`, then `lib_pi::poll` when no bundle job ran), started
+  at boot as the kernel does. Without the library's walk the file browser (FUNC + YES on SMP / SRC) had no files: the
+  bank list opened and YES closed it. Checked on the Rytm: FUNC + YES shows `/Samples`, a file sets a row and plays
+  **[measured]**. A file added to the card folder while `sidecar-mac` runs is seen after a restart (the Pi's web upload
+  sends `lib=changed`; there is no web page here yet).
 - **The Rytm's MIDI link: done.** As the Pi's control pass reads it (`cores.cpp`: `g_bRytmGone`, `g_bRytmOff`,
   `g_bRytmResync`): CoreMIDI's Rytm destination going away calls `bridge::rytm_gone`'s five link-lost hooks (MIDI machine,
   arpeggiator, master FX report, Rytm params, host link), the link state goes to `midim` every pass, and lost records

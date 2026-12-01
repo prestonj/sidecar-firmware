@@ -28,7 +28,7 @@ RMPSRC  := ../teensy/libraries/RytmPlugins/src
 CXXFLAGS_MAC := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -ffp-contract=fast $(CORE_DEFS) $(ENG_FLAGS) \
                 -I. -I$(CORE) -I$(CORE)/host -I$(RMPSRC) -I../sdk $(ENG_INC) -I../pi/engine -Ishim
 MAC_SRC := sidecar_mac.cpp engine_mac.cpp ob_iokit.cpp midi_coremidi.cpp fake_rytm.cpp ../pi/engine/output.cpp ../pi/engine/midi_in.cpp ../pi/engine/sendfx_pi.cpp ../pi/engine/masterfx_pi.cpp ../pi/engine/spectrum_pi.cpp \
-           rec_mac.cpp ../pi/engine/recorder.cpp ../pi/engine/rec_play.cpp ../pi/engine/rec_pi.cpp ../pi/engine/stor_vol.cpp \
+           rec_mac.cpp ../pi/engine/recorder.cpp ../pi/engine/rec_play.cpp ../pi/engine/rec_pi.cpp ../pi/engine/stor_vol.cpp build/pi/lib_pi.cpp build/pi/bundle_pi.cpp \
            shim/shim_mac.cpp shim/ff_posix.cpp shim/dir_posix.cpp
 MAC_H   := $(wildcard *.h) $(wildcard shim/*.h shim/*/*.h shim/*/*/*.h) ../pi/engine/output.h ../pi/engine/midi_in.h \
            ../pi/engine/recorder.h ../pi/engine/rec_play.h ../pi/engine/rec_pi.h
@@ -43,6 +43,12 @@ ob_probe_iokit: ob_probe_iokit.c ob_common.h
 
 sidecar-mac: $(MAC_SRC) $(MAC_H) $(CORE_OBJS) $(CORE)/build/libengines.a
 	$(CXX) $(CXXFLAGS_MAC) -o $@ $(MAC_SRC) $(CORE_OBJS) $(CORE)/build/libengines.a -framework IOKit $(FRAMEWORKS)
+
+# Pi files compiled with the core (hosted): byte copies in build/pi, so their #include "core_port.h" finds the core's
+# Mac port (core/host) through the include path, as on the Pi it finds pi/engine's (pi/engine/tests/Makefile does the same)
+build/pi/%.cpp: ../pi/engine/%.cpp
+	@mkdir -p $(dir $@)
+	cp $< $@
 
 # the core's objects (one per source, linked as a list: modules register in static constructors, core/Makefile CORE_O),
 # compiled in core/ as core/Makefile does (its relative include paths)

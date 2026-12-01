@@ -6,6 +6,9 @@
 #include <string.h>
 #include <atomic>
 
+#include "bundle_pi.h"
+#include "circle/logger.h"
+#include "lib_pi.h"
 #include "rec_pi.h"   // pi/engine (its <circle/string.h> from mac/shim)
 #include "msamp/cardq.h"
 #include "samp/autosamp.h"
@@ -41,6 +44,12 @@ void* run(void*) {
       g_ui_secs = secs, g_ui_state = st;
     }
     k += card_service(8);
+    unsigned rec_secs;
+    if (!bundle_pi::poll(rec_pi::UiState(&rec_secs))) {   // a project bundle's step, only while the card queue is idle
+      k += card_service(8);
+      if (lib_pi::poll()) ++k;   // the sample library's step: one piece, never during a bundle job
+    }
+    k += card_service(8);
     bool s = core::samp::poll();   // SAMPLING / the AUTO-SAMPLER: a take's step (bridge::samp_poll)
     s = core::samp::asamp_poll() || s;
     if (!k && !s) usleep(500);     // idle: the queue is looked at again within half a millisecond
@@ -49,10 +58,17 @@ void* run(void*) {
 }
 }  // namespace
 
+// kernel.cpp's BundleCommand: the bundle job's rescans as console lines (core 0's), here the card thread's commands
+void bundle_command(const char* c) {
+  if (!lib_pi::command(c) && !rec_pi::Command(c)) CLogger::Get()->Write("bundle", LogWarning, "no console here for %s", c);
+}
+
 void rec_init(const std::string& card, void (*log_sink)(const char* line, int n)) {
   shim_card_dir = card;
   shim_log_sink = log_sink;
-  rec_pi::Init();
+  rec_pi::Init();            // kernel.cpp's boot order: the recorder,
+  bundle_pi::init(bundle_command);   // project bundles' job,
+  lib_pi::begin(true);       // the sample library: its index read and the card walked, a piece a pass
 }
 
 bool rec_start(const std::vector<std::string>& cmds) {
