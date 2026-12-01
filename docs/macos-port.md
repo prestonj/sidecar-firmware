@@ -91,6 +91,16 @@ console: the send and master FX commands); the quiet default output and `--verbo
 IOKit call timings and the real-time check; the raw note and CC tracking; the send FX watch; the single-copy lock.
 They observe and report, and change nothing the engine does.
 
+### Tech debt: for later
+
+- **`--cmd` covers only the send and master FX commands.** The Pi's console runs every core command through
+  `poly_command` in `pi/engine/bridge.cpp` (`ins=`, `out=`, `mfx=`, `amp=`, `livein=` and the rest). The Mac cannot
+  link `bridge.cpp` (Pi-only dependencies), so the full list would be a copy in `mac/engine_mac.cpp` that calls the
+  same core handlers, edits no Pi file, and can fall behind when upstream adds a command. Until then, insert FX
+  (`ins=`) has no automated Mac test; it is checked on the Rytm's INSERT page. Options: add only the handlers a test
+  needs (`ins=` first), copy the whole list, or propose upstream that the list move into the core so both ports share
+  it.
+
 ## 3. Phases
 
 Each phase ends with something that runs and a test that says whether it worked.
