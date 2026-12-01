@@ -176,3 +176,11 @@ reverb's diffuse tail sounds quieter than its input at the same peak, and the se
 Still to try before asking upstream: ROUTE = POST (the return after the Rytm's distortion and compressor instead of into
 its MAIN FX input, so the Rytm's compressor cannot pull it down), other HALO settings, and the same kit on a Pi. If POST
 is clearly louder, the PRE return's level into the Rytm's MAIN FX input is the question for the maintainer.
+
+## 6. Open question: SIDECHAIN DUCK sounds like a vibrato
+
+With the Mac feeding the stems to the key bus (Phase 2, insert FX), DUCK on the PLAITS voice keyed by BD reacted, but the
+user heard something like a vibrato rather than a plain dip on each kick. A gain stage cannot change pitch, so either
+it is the expected ducking on a held note (a dip and recovery every kick), or the key reaches the detector badly on the
+Mac. Not followed up. To check: mute BD (the wobble should stop), and MON (T1) should play a clean filtered kick;
+a wobble faster than the kicks, or a choppy MON key, points at the Mac's IN path. Then compare with a Pi.

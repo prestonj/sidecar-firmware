@@ -13,6 +13,7 @@
 #include "core.h"
 #include "device/device.h"
 #include "fx/out.h"
+#include "fx/sidechain.h"
 #include "inst.h"
 #include "keys.h"
 #include "lfo.h"
@@ -273,6 +274,8 @@ void transport_out(int32_t (*f)[12], unsigned n) {
 }
 
 void transport_in(const int32_t (*f)[12], unsigned n) {
+  if (sc::wants_in())   // SIDECHAIN: the stems and AUDIO IN into the key bus, as they come (ob_usb.cpp, bridge::sidechain_in)
+    sc::in_block(&f[0][0], (int)n, 12, 2, out::device().audio_in);   // the stems are IN 2..9
   bool fx = sendfx_pi::On(), stems = masterfx_pi::WantStems();
   if (!fx && !stems) return;
   int32_t s[8][8];   // the voice stems: Rytm -> host channels 2..9 (track order)

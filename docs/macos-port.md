@@ -305,8 +305,12 @@ second, and leaves MAIN (0/1) untouched **[measured: fake Rytm]**.
 **Insert FX: no new code.** The voice chains (slots A, B, POST EQ) run inside the core's `render_voices`
 (`core/voices.cpp`), the bus chains in `sendfx_pi` and the master chain in `masterfx_pi`, all already in the build; the
 DELAY lines are static arrays on the Mac (`core/heap_buffers.h`: only the Pi places them). Checked on the Rytm: UP + FX
-opens the INSERT page, and a TYPE set on the PLAITS track is heard **[measured]**. Not checked: AMP (needs NAM captures in
-the card folder's `/NAM/`), SIDECHAIN. No automated test (see "Tech debt").
+opens the INSERT page, and a TYPE set on the PLAITS track is heard **[measured]**. AMP plays an A2-Lite capture from the
+card folder's `NAM/` **[measured]**. SIDECHAIN needed one call: the Pi feeds every IN block to the key bus
+(`ob_usb.cpp`, `bridge::sidechain_in` -> `sc::in_block`); the Mac's `transport_in` now does the same on the USB thread.
+DUCK keyed by BD then reacted on the Rytm **[measured]**; whether its sound matches the Pi's was not checked (the user
+heard a vibrato-like wobble, not followed up: see docs/macos-port-testing.md, 6). PUMP (keyed by MIDI trigs) was not
+tried separately. No automated test (see "Tech debt").
 
 To check on hardware: a SEND FX TYPE on the Rytm's kit, the tracks' FX1 send levels up, and the effect heard on the
 Rytm's tracks (its analog voices and the Sidecar's); the console's `sendfx` stats are not on the Mac yet.
@@ -314,7 +318,7 @@ Rytm's tracks (its analog voices and the Sidecar's); the console's `sendfx` stat
 Still to do in Phase 2:
 
 - Compile the remaining Circle-free Pi files into `sidecar-mac`: the recorder and playback, the XY pad,
-  morph, song, the remote views, and feed the other IN consumers (LIVE IN, the sampler, sidechain, GRANULAR's live
+  morph, song, the remote views, and feed the other IN consumers (LIVE IN, the sampler, GRANULAR's live
   input, the scope). For each Pi-only header they need, add a small Mac shim in `mac/` rather than
   editing the shared file.
 - User machines and user effects: point `core/host/um_host.cpp`'s loader at the card's plugin folder (Apple Silicon
