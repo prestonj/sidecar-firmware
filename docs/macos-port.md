@@ -212,9 +212,8 @@ the core asks for a hello again, `ui::rehello_tick`). Unplug and replug the Rytm
 
 Left for Phase 2, found while building Phase 1 **[read]**:
 
-- **The Rytm's audio into the engine.** IN blocks are only metered. The send FX, master FX, LIVE IN, the sampler and
-  the recorder all take the Rytm's IN channels on the Pi (`pi/engine/ob_usb.cpp` feeds `sendfx_pi`, `masterfx_pi`,
-  `rec_pi` and the core's `samp_in`). Until then the send effects have no input.
+- ~~The Rytm's audio into the engine~~ **The send FX and the master chain: done in Phase 2** (below). LIVE IN, the
+  sampler, the recorder and the other IN consumers still to come.
 - ~~Plain MIDI from the Rytm~~ **Done in Phase 1** after a held note on hardware: with only the SysEx passed on, the
   pads' note-offs never reached the engine, so a PLAITS track kept an old note (its pitch came back when a pad was
   released), and the double stop (CC 120 / 123) cleared nothing. CoreMIDI now hands the whole byte stream to the
@@ -226,8 +225,36 @@ Left for Phase 2, found while building Phase 1 **[read]**:
 
 ### Phase 2: the rest of the engine. About 1 to 2 weeks.
 
-- Compile the Circle-free Pi files into `sidecar-mac`: send FX, master FX, insert FX, the recorder and playback, the
-  XY pad, morph, song, the remote views. For each Pi-only header they need, add a small Mac shim in `mac/` rather than
+**Status: the send FX and the master chain are in, and the send FX play on hardware.** On the Rytm (OS 1.74, the Sidecar mods): TYPE and P2..P5 changes from the kit reached the core (SysEx 0x20), HALO, RINGS, CLOUDSEED and CRUSH ran at 0.6 to 0.9 % of one core, no underruns or ring drops, and HALO's return came back at about -13.5 dBFS (212/1000) from stems peaking at -13 dBFS **[measured]**. The effect is fed by each track's SFX1 / SFX2 send on its AMPLITUDE 2 page (AMP twice), not by the stock DELAY / REVERB sends.
+
+**Done: the send FX and the master chain** (`pi/engine/sendfx_pi.cpp`, `masterfx_pi.cpp`, `spectrum_pi.cpp`, compiled
+unchanged). The Pi splits their work between core 0 (the USB side: cheap ring pushes and pops) and render core 2 (the
+DSP), with SPSC rings between them. The Mac keeps that split, with its own threads in the Pi cores' places
+**[read: pi/engine/ob_usb.cpp, cores.cpp]**:
+
+| Pi | Mac | What |
+|---|---|---|
+| core 0, IN completion | USB thread, `transport_in` | The voice stems (IN 2..9) to `sendfx_pi::FromRytm`, and to `masterfx_pi::Stems` for SRC MIX |
+| core 0, OUT fill | USB thread, `transport_out` | `Output::Pull` with the taps, `sendfx_pi::FromVoices`, `AddReturn`, `masterfx_pi::Process` (FillOut's order) |
+| core 0, new stream | `transport_stream_start` | `Output::Reset`, `masterfx_pi::Reset` |
+| render core 2, after each block | engine thread, after `render_block` | `sendfx_pi::Render`, `masterfx_pi::Render` |
+| core 3, MIDI | engine thread, `on_channel`, `on_realtime` | CC 120 to `sendfx_pi::AllSoundOff`; clock to `sendfx_pi::Clock` (STUTTER) |
+| kernel, boot | `engine_start` | `sendfx_pi::Init` on a 64-byte aligned block (about 5.9 MB), so the engine thread never allocates it |
+
+The fake Rytm calls the same `transport_*` functions, so the test covers this path. `--cmd` runs the Pi console's
+send / master FX commands at start, and `--in-burst AT:CH` puts a 50 ms tone on an IN channel (a drum hit on a stem).
+`make -C mac test` now also checks: HALO on FX 1 (`sendfx=1:halo`, `sendlvl=1:all:127`), a hit on the BD stem at
+0.5 s comes back on the MAIN FX pair (OUT 2/3, PRE) in stereo at about -17 dBFS, decays by more than 30 dB within a
+second, and leaves MAIN (0/1) untouched **[measured: fake Rytm]**.
+
+To check on hardware: a SEND FX TYPE on the Rytm's kit, the tracks' FX1 send levels up, and the effect heard on the
+Rytm's tracks (its analog voices and the Sidecar's); the console's `sendfx` stats are not on the Mac yet.
+
+Still to do in Phase 2:
+
+- Compile the remaining Circle-free Pi files into `sidecar-mac`: insert FX, the recorder and playback, the XY pad,
+  morph, song, the remote views, and feed the other IN consumers (LIVE IN, the sampler, sidechain, GRANULAR's live
+  input, the scope). For each Pi-only header they need, add a small Mac shim in `mac/` rather than
   editing the shared file.
 - User machines and user effects: point `core/host/um_host.cpp`'s loader at the card's plugin folder (Apple Silicon
   only).

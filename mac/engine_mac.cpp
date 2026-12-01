@@ -5,6 +5,7 @@
 
 #include <pthread.h>
 #include <string.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -16,6 +17,7 @@
 #include "keys.h"
 #include "lfo.h"
 #include "loop/loop.h"
+#include "masterfx_pi.h"
 #include "midi_in.h"
 #include "midim/midim.h"
 #include "mod/learn.h"
@@ -27,6 +29,7 @@
 #include "seq/patwrite.h"
 #include "seq/rytm_dump.h"
 #include "seq/seq.h"
+#include "sendfx_pi.h"
 #include "slots.h"
 #include "song/song.h"
 #include "spsc.h"
@@ -87,6 +90,7 @@ void on_channel(uint8_t st, uint8_t d1, uint8_t d2) {
   }
   lfo::midi_in(st, d1, d2);
   learn::midi(0, st, d1, d2);   // port 0: the Rytm's own CCs
+  if (kind == 0xB0 && n == 120) sendfx_pi::AllSoundOff();   // the send FX's tails too (the Pi's OnChannel)
   uint32_t steals = poly::stats().mono_steals;
   poly::midi(st, d1, d2);
   if (poly::stats().mono_steals != steals)
@@ -105,9 +109,10 @@ void raw_check() {   // once a second: a note the Rytm has not released for 3 s,
         r.told = true, log("midi: the Rytm has held channel %d note %d for %u ms: no note-off from it yet", ch + 1, n, ms - r.ms);
     }
 }
-// F8 FA FB FC (and F2): to MIDI on USB-A while a voice sends there (bridge.cpp midim_realtime). The Pi's recorder
-// takes them too (rec_pi::Transport); the recorder comes to the Mac in Phase 2.
-void on_realtime(uint8_t st, uint16_t) {
+// F8 FA FB FC (and F2): STUTTER's grid in the send FX (the Pi's rec_pi::Transport forwards them to sendfx_pi::Clock),
+// and MIDI on USB-A while a voice sends there (bridge.cpp midim_realtime). The recorder's arming comes later.
+void on_realtime(uint8_t st, uint16_t spp) {
+  sendfx_pi::Clock(st, spp);
   if (st != 0xF2) midim::realtime(st);
 }
 MidiIn g_midi_in(on_sysex, on_channel, on_realtime);
@@ -162,6 +167,27 @@ void tick() {
 }
 
 // The remote UI's status (the Rytm's SYSTEM page), once a second, as the Pi's stats tick queues it
+// The send FX as the Rytm's kit set them, said when they change: each FX's TYPE, PRE / POST, and the 12 tracks' send
+// levels to it (the SysEx 0x20 the Rytm sends). And, every 5 s while an FX is on, the Pi console's `sendfx` line:
+// frames done, underruns, ring drops, the return's peak. So a silent effect can be told apart: no TYPE, no sends, no
+// input, or no return.
+void sendfx_watch(uint32_t ms) {
+  static sendfx_pi::View was;
+  static bool have;
+  static uint32_t stats_ms;
+  sendfx_pi::View v;
+  sendfx_pi::Read(&v);
+  if (!have || memcmp(&v, &was, sizeof v) != 0) {
+    for (int k = 0; k < 2; ++k) {
+      char sends[12 * 4 + 1] = "", *p = sends;
+      for (int t = 0; t < 12; ++t) p += snprintf(p, sends + sizeof sends - p, " %d", v.send[k][t]);
+      log("sendfx: FX %d %s (%s), track sends%s", k + 1, v.type[k], v.post[k] ? "POST on 0/1" : "PRE on 2/3", sends);
+    }
+    was = v, have = true;
+  }
+  if (sendfx_pi::On() && ms - stats_ms >= 5000) stats_ms = ms, sendfx_pi::Command("sendfx");
+}
+
 void status_tick() {
   static uint32_t said;
   uint32_t ms = now_ms();
@@ -171,6 +197,7 @@ void status_tick() {
   st.ob = g_streaming ? 1 : 0;
   st.underruns = g_out.Underflows();
   ui::remote_status(st);
+  sendfx_watch(ms);
 }
 
 uint64_t g_mach[kMachines];
@@ -184,6 +211,10 @@ void render_block() {
   render_voices(l, kBlock, 0, 0, kVoices, g_mach, r, st);
   for (int v = 0; v < kVoices; ++v) bits |= st[v] ? 1 << v : 0;
   g_out.Push(l, kBlock, r, bits);
+  // The send FX and the master chain on the stems and voices the transport queued, as the Pi's render core 2 runs them
+  // after its block (pi/engine/cores.cpp): their returns are ready before the OUT fill that adds them.
+  sendfx_pi::Render();
+  masterfx_pi::Render();
   ++g_st.blocks;
   uint32_t us = (uint32_t)(now_us() - t);
   if (us > g_st.render_max_us) g_st.render_max_us = us;
@@ -192,6 +223,8 @@ void render_block() {
 void* engine_thread(void*) {
   pthread_setname_np("sidecar engine");
   request_rt_engine(g_st.rt, sizeof g_st.rt);
+  for (const std::string& c : g_o.cmds)   // --cmd: on this thread, as the Pi's console runs them on its control core
+    if (!sendfx_pi::Command(c.c_str()) && !masterfx_pi::Command(c.c_str())) log("sidecar-mac: unknown --cmd %s", c.c_str());
   g_t0 = now_us();
   while (g_run) {
     int64_t t = now_us();
@@ -220,6 +253,34 @@ void* engine_thread(void*) {
 }
 
 }  // namespace
+
+// ---- the transport's side (see engine_mac.h): what pi/engine/ob_usb.cpp does on core 0, in its order
+void transport_stream_start() {
+  g_out.Reset();          // the FIFO's consumer side: a new stream fades in again
+  masterfx_pi::Reset();   // the master chain's rings forgotten (ob_usb.cpp at each stream)
+}
+
+void transport_out(int32_t (*f)[12], unsigned n) {
+  int16_t v[8][kVoices];                     // n <= 8: the voices as rendered, mono (the send FX's voice sends)
+  int16_t lr[8][2 * kVoices];
+  float feed[8][kVoices], pairs[8][4];       // the PRE / POST voices' stand-ins for their stems; the pairs as sent
+  Output::Taps taps;
+  taps.lr = lr, taps.feed = feed, taps.pairs = pairs;
+  g_out.Pull(f, n, v, &taps);
+  sendfx_pi::FromVoices(v, n, feed);   // the voices' sends to the FX buses
+  sendfx_pi::AddReturn(f, n);          // the send FX's return onto 2/3 (PRE) or 0/1 (POST)
+  masterfx_pi::Process(f, n);          // the master chain over all of it
+}
+
+void transport_in(const int32_t (*f)[12], unsigned n) {
+  bool fx = sendfx_pi::On(), stems = masterfx_pi::WantStems();
+  if (!fx && !stems) return;
+  int32_t s[8][8];   // the voice stems: Rytm -> host channels 2..9 (track order)
+  for (unsigned i = 0; i < n; ++i)
+    for (int v = 0; v < 8; ++v) s[i][v] = f[i][2 + v];
+  if (fx) sendfx_pi::FromRytm(s, n);
+  if (stems) masterfx_pi::Stems(s, n);   // SRC MIX: the stems onto 0/1
+}
 
 bool midi_bytes_in(const uint8_t* m, int n) {
   if (n <= 0) return true;
@@ -252,6 +313,14 @@ bool engine_start(const EngineOpts& o, const MidiOut& out) {
   hooks.to_rytm = to_rytm;
   hooks.device_restart = on_restart;
   keys::set_forward(box_midi);
+  // The send FX's state (about 5.9 MB) built now, as the Pi's kernel does at boot (sendfx_pi::Init), so the first
+  // Render on the real-time engine thread does not allocate it. 64-byte aligned, kept for the program's life.
+  void* fx_mem = nullptr;
+  if (posix_memalign(&fx_mem, 64, sendfx_pi::Bytes()) != 0) {
+    fprintf(stderr, "sidecar-mac: no memory for the send FX\n");
+    return false;
+  }
+  sendfx_pi::Init(fx_mem);
   if (!engine_begin()) {
     fprintf(stderr, "sidecar-mac: the engine did not start on %s\n", o.card.c_str());
     return false;

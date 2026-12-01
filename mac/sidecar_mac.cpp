@@ -118,7 +118,8 @@ void print_stall(int64_t t0) {
 int usage(const char* me) {
   fprintf(stderr,
           "usage: %s [--card DIR] [--seconds S] [--fifo FRAMES (256)] [--reads N (16)] [--verbose]\n"
-          "       %s --fake [--seconds S] [--trig AT:LEN:VOICE:NOTE]... [--all-off AT] [--out-wav FILE]\n",
+          "       %s --fake [--seconds S] [--trig AT:LEN:VOICE:NOTE]... [--all-off AT] [--in-burst AT:CH] [--out-wav FILE]\n"
+          "       both: [--cmd CMD]... (the Pi console's send / master FX commands at start, e.g. sendfx=1:halo)\n",
           me, me);
   return 2;
 }
@@ -135,6 +136,8 @@ int main(int argc, char** argv) {
   // 16 reads of a block (2.3 ms): the first hardware session met completion gaps of 1.7 ms, past 8 reads' 1.2 ms
   int reads = 16;
   std::string wav;
+  double burst_at = -1;   // --in-burst AT:CH (fake only)
+  int burst_ch = 2;
   const char* home = getenv("HOME");
   o.card = std::string(home ? home : ".") + "/Library/Application Support/Sidecar/card";
   for (int k = 1; k < argc; ++k) {
@@ -149,6 +152,10 @@ int main(int argc, char** argv) {
     else if (a == "--reads" && (v = next())) reads = atoi(v);
     else if (a == "--out-wav" && (v = next())) wav = v;
     else if (a == "--all-off" && (v = next())) o.all_off = atof(v);
+    else if (a == "--cmd" && (v = next())) o.cmds.push_back(v);
+    else if (a == "--in-burst" && (v = next())) {
+      if (sscanf(v, "%lf:%d", &burst_at, &burst_ch) != 2 || burst_ch < 0 || burst_ch > 11) return usage(argv[0]);
+    }
     else if (a == "--trig" && (v = next())) {
       mac::Trig t = {};
       if (sscanf(v, "%lf:%lf:%d:%d", &t.at, &t.len, &t.voice, &t.note) != 4 || t.voice < 0 || t.voice > 7)
@@ -173,7 +180,7 @@ int main(int argc, char** argv) {
     out.short_msg = mac::midi_send_short;
   }
   if (!mac::engine_start(o, out)) return 1;
-  if (fake ? !mac::fake_start(wav, seconds) : !mac::ob_start(reads)) return fprintf(stderr, "sidecar-mac: no transport thread\n"), 1;
+  if (fake ? !mac::fake_start(wav, seconds, burst_at, burst_ch) : !mac::ob_start(reads)) return fprintf(stderr, "sidecar-mac: no transport thread\n"), 1;
 
   int64_t t0 = mac::now_us(), next = t0 + 1000000;
   uint64_t last_blocks = 0;
@@ -215,13 +222,14 @@ int main(int argc, char** argv) {
       if (!s.streaming) printf("%4lld s  usb: %s  midi: %s\n", (long long)((t - t0) / 1000000), s.state,
                                m.have_in && m.have_out ? m.in_name : "no Rytm port");
       else {
-        float rp = 0;
+        float rp = 0, sp = 0;   // the Rytm's MAIN (IN 0/1), and its voice stems (IN 2..9: the send FX's input)
         for (int c = 0; c < 2; ++c) rp = s.in_peak[c] > rp ? s.in_peak[c] : rp;
+        for (int c = 2; c < 10; ++c) sp = s.in_peak[c] > sp ? s.in_peak[c] : sp;
         printf("%4lld s  usb %5.0f blocks/s gaps %u late %u err %u/%u starved %u max gap %u us cb max %u us (write %u read %u)  %s  midi in "
-               "%u out %u notes/cc %u hellos %u trigs %u  rytm main %.1f dBFS\n",
+               "%u out %u notes/cc %u hellos %u trigs %u  rytm main %.1f stems %.1f dBFS\n",
                (long long)((t - t0) / 1000000), (s.in_blocks - last_blocks) / dt, s.gaps, s.late, s.in_err,
                s.out_err, s.out_starved, s.max_gap_us, s.cb_max_us, s.write_max_us, s.read_max_us, fifo, e.sysex_in,
-               m.sysex_out, e.channel_in, e.hellos, e.trigs, peak_db(rp));
+               m.sysex_out, e.channel_in, e.hellos, e.trigs, peak_db(rp), peak_db(sp));
         last_blocks = s.in_blocks;
       }
     }

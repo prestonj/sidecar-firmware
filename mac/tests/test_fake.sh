@@ -35,4 +35,33 @@ bad = [name for name, ok in checks if not ok]
 for name, ok in checks: print(("ok   " if ok else "FAIL ") + name)
 sys.exit(1 if bad else 0)
 EOF
+
+# The send FX (Phase 2): HALO on FX 1, every track's send at 127, a 50 ms tone on the BD stem (IN 2) at 0.5 s. Its
+# return (P1 0: PRE) must come back on the MAIN FX pair (OUT 2/3) after the hit and decay, with MAIN (0/1) silent.
+./sidecar-mac --fake --card "$tmp/card" --seconds 3 --cmd sendfx=1:halo --cmd sendlvl=1:all:127 --in-burst 0.5:2 \
+  --out-wav "$tmp/fx.wav" > "$tmp/fxlog" 2>&1
+grep -q "stopped after .*, 0 underruns" "$tmp/fxlog" || { echo "FAIL: send FX run: underruns or no clean stop"; tail -5 "$tmp/fxlog"; exit 1; }
+grep -q "sendfx: fx1 HALO" "$tmp/fxlog" || { echo "FAIL: --cmd sendfx=1:halo not applied"; exit 1; }
+
+python3 -I - "$tmp/fx.wav" <<'EOF'
+import array, math, struct, sys
+d = open(sys.argv[1], "rb").read()
+ch, rate = struct.unpack("<H", d[22:24])[0], struct.unpack("<I", d[24:28])[0]
+a = array.array("i"); a.frombytes(d[44:])
+n = len(a) // ch
+def peak(c, t0, t1):
+    s, e = int(t0 * rate), min(int(t1 * rate), n)
+    return max((abs(a[i * ch + c]) for i in range(s, e)), default=0) / 2**31
+def db(p): return 20 * math.log10(p) if p > 0 else -999
+fx = lambda t0, t1: max(peak(2, t0, t1), peak(3, t0, t1))
+checks = [
+    ("no FX return before the hit", fx(0, 0.45) == 0),
+    ("HALO's return on the FX pair (2/3) after the hit", db(fx(0.5, 0.8)) > -30),
+    ("its tail decays (a second later it is 30 dB down)", db(fx(1.25, 1.5)) < db(fx(0.5, 0.8)) - 30),
+    ("both sides of the pair carry it (stereo)", peak(2, 0.5, 0.8) > 0 and peak(3, 0.5, 0.8) > 0),
+    ("MAIN (0/1) untouched: a PRE return", max(peak(0, 0, n / rate), peak(1, 0, n / rate)) == 0),
+]
+for name, ok in checks: print(("ok   " if ok else "FAIL ") + name)
+sys.exit(0 if all(ok for _, ok in checks) else 1)
+EOF
 echo "MAC FAKE TEST PASS"

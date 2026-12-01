@@ -30,6 +30,7 @@ struct EngineOpts {
   uint32_t fifo_target = 256;     // frames (5.3 ms): sidecar_emu's value; Phase 0 measured gaps of 0.61 ms at most
   std::vector<Trig> trigs;
   double all_off = -1;            // --all-off AT: every voice's sequencer notes off
+  std::vector<std::string> cmds;  // --cmd: the Pi console's send FX / master FX commands, run at start (sendfx=1:halo)
 };
 
 // Out to the Rytm (the MIDI side): set before engine_start. Called on the engine thread.
@@ -61,5 +62,16 @@ EngineStats engine_stats_take();          // resets the "since the last take" fi
 
 // The transport's view, for the remote status (the Rytm's SYSTEM page) and the status line
 void engine_set_streaming(bool on);
+
+// ---- The transport's side of the audio (the USB thread, or the fake Rytm's), as the Pi's core 0 does it in
+// pi/engine/ob_usb.cpp. Both transports call these, so they cannot drift apart.
+// A new stream: the FIFO fades in again, the master chain's rings are forgotten.
+void transport_stream_start();
+// One host -> Rytm block's frames (n = 7): the voices from the FIFO, their sends queued for the send FX, the send FX's
+// return added, the master chain over all of it (FillOut's order).
+void transport_out(int32_t (*f)[12], unsigned n);
+// One Rytm -> host block's frames (n = 7, the 12 channels, int32 full scale): the voice stems (IN 2..9) to the send FX
+// and to the master chain's SRC MIX when they want them.
+void transport_in(const int32_t (*f)[12], unsigned n);
 
 }  // namespace mac

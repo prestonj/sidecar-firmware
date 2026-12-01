@@ -16,6 +16,7 @@ example `rel0-5-2-os1.74`).
 | 2 | The double stop's all-sound-off skips the pads' auto channel | sidecar-firmware (core) | Draft report below, not filed |
 | 3 | The Mac port dropped the Rytm's plain MIDI (note-offs, CCs) | Mac port | Fixed |
 | 4 | Occasional USB completion stalls of 1 to 5 ms on macOS | Mac port | Mitigated, still under investigation |
+| 5 | HALO sounds quiet even with the sends at 127 | Probably neither (by design, or the Rytm's PRE path) | Measured, open question |
 
 ---
 
@@ -150,3 +151,16 @@ completions are delayed on the Mac's side (they arrive 10 to 20 us apart afterwa
 them), no real-time demotion was seen, and both IOKit calls (`WritePipeAsync`, `ReadPipeAsync`) sometimes take 300 to
 870 us. The leading hypothesis is contention with the Rytm's MIDI traffic on the same USB device **[inferred]**. Not
 an upstream issue. Details and the measurements: docs/macos-port.md, Phase 0 and Phase 1.
+
+## 5. Open question: HALO sounds quiet with the sends at 127
+
+On hardware, with SEND FX 2 = HALO (ROUTE PRE, P2..P5 as the kit had them) and a track's SFX2 send at 127, the effect
+was audible but quieter than expected. Measured in the same session: the Rytm's voice stems peaked at about -13 dBFS
+(the send FX's input), and HALO's return left the Sidecar at 212/1000, about -13.5 dBFS (sendfx_pi's `peak`)
+**[measured]**. So the Mac port loses nothing on the way: the return comes back at about the input's peak level. A
+reverb's diffuse tail sounds quieter than its input at the same peak, and the send FX have no mix knob by design
+(docs: the sends set the level).
+
+Still to try before asking upstream: ROUTE = POST (the return after the Rytm's distortion and compressor instead of into
+its MAIN FX input, so the Rytm's compressor cannot pull it down), other HALO settings, and the same kit on a Pi. If POST
+is clearly louder, the PRE return's level into the Rytm's MAIN FX input is the question for the maintainer.

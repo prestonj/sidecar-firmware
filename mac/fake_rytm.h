@@ -11,7 +11,9 @@
 
 namespace mac {
 
-bool fake_start(const std::string& wav, double seconds);   // wav: the 12 OUT channels, 32-bit, written at the end
+// wav: the 12 OUT channels, 32-bit, written at the end. burst_at >= 0: a 50 ms 1 kHz tone at -12 dBFS on IN channel
+// burst_ch (2..9 are the Rytm's voice stems, as a drum hit on that track) at that time, for the send FX's input.
+bool fake_start(const std::string& wav, double seconds, double burst_at = -1, int burst_ch = 2);
 void fake_stop();
 
 struct FakeStats {

@@ -87,7 +87,7 @@ void send_out() {
     return;
   }
   int32_t fr[kFrames][kCh];
-  g_out.Pull(fr, kFrames);
+  transport_out(fr, kFrames);   // the voices, the send FX return, the master chain (engine_mac.h)
   uint8_t* b = g_outbuf[i];
   memset(b, 0, kHdr);
   b[0] = 0x07, b[1] = 0xFF, b[2] = g_out_ctr >> 8, b[3] = g_out_ctr & 0xFF;
@@ -158,13 +158,16 @@ void in_done(void* refcon, IOReturn r, void* arg0) {
       if (step != kFrames) g_events.push(ObEvent{now, step, g_since_us});
     }
     g_last_ctr = ctr, g_have_ctr = true;
+    int32_t in[kFrames][kCh];   // the Rytm's 12 channels, int32 full scale
     for (int f = 0; f < kFrames; ++f)
       for (int c = 0; c < kCh; ++c) {
-        float a = fabsf((float)get_be32(b + kHdr + 4 * (kCh * f + c)) / 2147483648.0f);
+        in[f][c] = get_be32(b + kHdr + 4 * (kCh * f + c));
+        float a = fabsf((float)in[f][c] / 2147483648.0f);
         if (a > g_st.in_peak[c]) g_st.in_peak[c] = a;
       }
     ++g_st.in_blocks;
-    send_out();   // the Rytm is the clock: one OUT block per IN block
+    transport_in(in, kFrames);   // the voice stems to the send FX and the master chain
+    send_out();                  // the Rytm is the clock: one OUT block per IN block
     uint32_t cb = (uint32_t)(now_us() - t_cb);
     if (cb > g_st.cb_max_us) g_st.cb_max_us = cb;
     record(now, ctr, step, cb);
@@ -257,7 +260,7 @@ bool stream_once(CFRunLoopRef rl) {
   g_lost = g_have_ctr = false;
   g_last_in_us = 0, g_in_live = g_out_live = 0;
   memset(g_out_busy, 0, sizeof g_out_busy);
-  g_out.Reset();   // the FIFO's consumer side: a new stream fades in again (pi/engine/ob_usb.cpp does the same)
+  transport_stream_start();   // the FIFO fades in again, the master chain starts fresh (pi/engine/ob_usb.cpp does the same)
   bool ok = true;
   for (int i = 0; i < g_reads && ok; ++i) ok = submit_in(i);
   if (ok) {
