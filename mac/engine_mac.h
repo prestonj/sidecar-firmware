@@ -27,7 +27,7 @@ struct Trig {          // --trig: a note on a voice at a time of the engine's ow
 
 struct EngineOpts {
   std::string card;               // the folder standing in for the Pi's SD card
-  uint32_t fifo_target = 256;     // frames (5.3 ms): sidecar_emu's value; Phase 0 measured gaps of 0.61 ms at most
+  uint32_t fifo_target = 96;      // frames (2 ms): the Pi's USB target (pi/engine/kernel.h FifoUsb), its fifo= default
   std::vector<Trig> trigs;
   double all_off = -1;            // --all-off AT: every voice's sequencer notes off
   std::vector<std::string> cmds;  // --cmd: the Pi console's send FX / master FX commands, run at start (sendfx=1:halo)

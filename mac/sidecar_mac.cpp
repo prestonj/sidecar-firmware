@@ -140,7 +140,7 @@ void print_stall(int64_t t0) {
 
 int usage(const char* me) {
   fprintf(stderr,
-          "usage: %s [--card DIR] [--seconds S] [--fifo FRAMES (256)] [--reads N (16)] [--verbose]\n"
+          "usage: %s [--card DIR] [--seconds S] [--fifo FRAMES (96)] [--reads N (16)] [--verbose]\n"
           "       %s --fake [--seconds S] [--trig AT:LEN:VOICE:NOTE]... [--all-off AT] [--in-burst AT:CH] [--out-wav FILE]\n"
           "       both: [--cmd CMD]... (the Pi console's send / master FX commands at start, e.g. sendfx=1:halo)\n"
           "             [--verbose] (a status line a second, every core log line, the stall tables; else warnings only)\n",

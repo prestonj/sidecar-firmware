@@ -65,7 +65,6 @@ the stalls were neither fewer nor shorter. The 16-read queue is what absorbs the
 
 | Delta | Pi | Mac | Why |
 |---|---|---|---|
-| Output FIFO target | 96 frames, 2 ms (`kernel.h FifoUsb`) | 256 frames, 5.3 ms (`--fifo`) | Taken from `sidecar_emu`, not chosen against the Pi. 3.3 ms more latency than the Pi. **Avoidable: to review** (the fake Rytm ran 64 frames without underruns; hardware not yet tried at 96) |
 | IN transfers queued | 8 (`oburbs=8`) | 16 (`--reads`) | Measured on macOS: its USB stack sometimes holds both pipes' calls for 1.4 to 2.8 ms; 8 reads (1.2 ms) let the queue run dry, 16 (2.3 ms) absorbed every stall since. Adds no latency (a block is delivered as soon as it arrives) |
 | The SYSTEM page's status | Overbridge, underruns, 3 cores' load, the recorder, Ethernet / Wi-Fi, the IP address, U1..U5 | Overbridge and underruns only | Not filled in yet (`engine_mac.cpp status_tick`). Avoidable for the CPU load and U1..U5 |
 | Boxes | Rytm MKII, Analog Four MKII, Digitakt (`device::by_usb`) | Rytm MKII only | Phase 1 scope |
@@ -245,6 +244,7 @@ Measured with the fake Rytm (Apple Silicon MacBook Pro) **[measured]**:
 | 2 trigs, 4 s, WAV checked | Voice 0 on channel 4 at 0.5 s, voice 2 on channel 5 at 2.0 s (the Rytm's voice table), MAIN silent, 0 underruns |
 | 8 voices, a trig every 0.25 s, 30 s, FIFO 256 (5.3 ms) | 0 underruns; render 15 to 19 us a 12-frame block (the budget is 250 us); FIFO never below 231 |
 | The same, FIFO 64 (1.3 ms) | 0 underruns; FIFO never below 39 |
+| The same, FIFO 96 (2 ms, the Pi's `FifoUsb`) | 0 underruns; FIFO never below 71 |
 | USB mode, Rytm off, 3 s | "waiting for an Analog Rytm MKII in OVERBRIDGE mode", no MIDI port, clean stop |
 
 Not covered yet: the real Rytm. The fake Rytm sends no hello and no SysEx; only a Rytm with the Sidecar mods (or
@@ -336,7 +336,7 @@ Section 6 has what comes after phase 4: bonus work, not needed to judge whether 
 |---|---|---|
 | macOS cannot service a high-speed interrupt pipe every 125 µs from user space | Gaps in 0b | **Retired:** IOKit on a real-time run loop streamed 10 minutes clean (section 3). libusb could not |
 | Overbridge software or a driver extension claims interfaces 1 and 2 | An exclusive-access error when opening them | Quit Overbridge Engine. The app says so when it sees the error, as the probes do |
-| Scheduling jitter (not a real-time OS) | Underruns at FIFO target 256 | Time-constraint threads; a bigger FIFO at the cost of latency |
+| Scheduling jitter (not a real-time OS) | Underruns at FIFO target 96 | Time-constraint threads; `--fifo 256` at the cost of latency. **Measured:** 335 s on the Rytm at 96 frames, 0 underruns; the lowest level was 25 frames, in one second whose engine pass took 1 ms (a track change) |
 | Higher latency than the Pi | Trigs feel late | Measure end-to-end with the recorder's MIDI marker (`CaptureMarkMIDI` in `ob_usb.cpp`) |
 | Upstream moves fast (0.5.x releases weekly) | Merge conflicts | Keep the port additive: new `mac/` folder, one shared-loop refactor, no edits to Pi files. Propose it upstream early |
 | Intel Macs | `.a64.rmp` plugins cannot run | Apple Silicon only. The built-in machines would still work on Intel |
