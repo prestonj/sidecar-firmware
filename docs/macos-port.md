@@ -336,7 +336,8 @@ only while it wants audio: the sampler and auto-sampler (`bridge::samp_in`), the
 sources, LIVE IN, the sidechain, `stereo=measure`, the sequencer's latency click. `transport_out` gives the sampler the
 voices and each send FX's own return (`bridge::samp_voices`), and `engine_start` gives LIVE IN the FIFO target
 (`bridge::livein_fifo`). Checked on the Rytm: UP + T9 SCOPE shows the signal, no dropouts **[measured]**. Not checked: LIVE IN
-(nothing on AUDIO IN). Not fed yet: the browser's preview (its own Pi file); the looper is off in 0.5.2 and not ported.
+(nothing on AUDIO IN). The browser's preview is mixed onto POST after playback, as `ob_usb.cpp` does (`core::preview::mix`; heard on the Rytm
+while browsing with FUNC + YES **[measured]**). The looper is off in 0.5.2 and not ported.
 
 **The recorder and the takes' playback: done.** `pi/engine/recorder.cpp`, `rec_play.cpp`, `rec_pi.cpp` and `stor_vol.cpp`
 compile unchanged against `mac/shim/` (Circle, FatFs over the card folder, the Pi parts above); `mac/rec_mac.cpp` runs

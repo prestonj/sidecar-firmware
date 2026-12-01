@@ -36,6 +36,7 @@
 #include "rec_pi.h"
 #include "rt.h"
 #include "samp/autosamp.h"
+#include "samp/preview.h"
 #include "samp/sampler.h"
 #include "seq/patwrite.h"
 #include "seq/rytm_dump.h"
@@ -323,6 +324,7 @@ void transport_out(int32_t (*f)[12], unsigned n) {
   sendfx_pi::AddReturn(f, n, fx);      // the send FX's return onto 2/3 (PRE) or 0/1 (POST)
   masterfx_pi::Process(f, n);          // the master chain over all of it
   g_Play.mix(f, n);                    // a take's playback onto MAIN L / R (rec_play.h; idle: nothing)
+  preview::mix(f, n, out::device().post[0], out::device().post[1]);   // the browser's preview on POST (core/samp/preview.h; idle: nothing)
   uint8_t st = 0;                      // the voices on PRE / POST: their take files stereo
   for (int k = 0; k < kVoices; ++k) st |= out::control.route[k] != out::kTrk ? 1u << k : 0;
   g_Rec.set_stereo_voices(st);
