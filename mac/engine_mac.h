@@ -30,8 +30,9 @@ struct EngineOpts {
   uint32_t fifo_target = 96;      // frames (2 ms): the Pi's USB target (pi/engine/kernel.h FifoUsb), its fifo= default
   std::vector<Trig> trigs;
   double all_off = -1;            // --all-off AT: every voice's sequencer notes off
-  std::vector<std::string> cmds;  // --cmd: the Pi console's send FX / master FX commands, run at start (sendfx=1:halo)
+  std::vector<std::string> cmds;  // --cmd: the Pi console's send FX / master FX / rec / play commands, run at start (sendfx=1:halo)
   bool verbose = false;           // --verbose: the send FX stats every 5 s while an FX is on
+  void (*log_sink)(const char* line, int n) = nullptr;   // the recorder's log lines (Circle's CLogger on the Pi)
 };
 
 // Out to the Rytm (the MIDI side): set before engine_start. Called on the engine thread.

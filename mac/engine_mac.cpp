@@ -27,6 +27,8 @@
 #include "mod/learn.h"
 #include "mod/mod.h"
 #include "poly.h"
+#include "rec_mac.h"
+#include "rec_pi.h"
 #include "rt.h"
 #include "samp/autosamp.h"
 #include "samp/sampler.h"
@@ -114,10 +116,10 @@ void raw_check() {   // once a second: a note the Rytm has not released for 3 s,
         r.told = true, log("midi: the Rytm has held channel %d note %d for %u ms: no note-off from it yet", ch + 1, n, ms - r.ms);
     }
 }
-// F8 FA FB FC (and F2): STUTTER's grid in the send FX (the Pi's rec_pi::Transport forwards them to sendfx_pi::Clock),
-// and MIDI on USB-A while a voice sends there (bridge.cpp midim_realtime). The recorder's arming comes later.
+// F8 FA FB FC (and F2), as cores.cpp OnRealtime: rec_pi::Transport (the recorder's arming, the sampler's PLAY starts,
+// then STUTTER's grid in the send FX), and MIDI on USB-A while a voice sends there (bridge.cpp midim_realtime)
 void on_realtime(uint8_t st, uint16_t spp) {
-  sendfx_pi::Clock(st, spp);
+  rec_pi::Transport(st, spp);
   if (st != 0xF2) midim::realtime(st);
 }
 MidiIn g_midi_in(on_sysex, on_channel, on_realtime);
@@ -228,8 +230,10 @@ void render_block() {
 void* engine_thread(void*) {
   pthread_setname_np("sidecar engine");
   request_rt_engine(g_st.rt, sizeof g_st.rt);
-  for (const std::string& c : g_o.cmds)   // --cmd: on this thread, as the Pi's console runs them on its control core
+  for (const std::string& c : g_o.cmds) {   // --cmd: on this thread, as the Pi's console runs them on its control core
+    if (is_rec_command(c)) continue;         // rec= / play=: core 0's on the Pi, the card thread's here (rec_mac.h)
     if (!sendfx_pi::Command(c.c_str()) && !masterfx_pi::Command(c.c_str())) log("sidecar-mac: unknown --cmd %s", c.c_str());
+  }
   g_t0 = now_us();
   while (g_run) {
     int64_t t = now_us();
@@ -276,6 +280,11 @@ void transport_out(int32_t (*f)[12], unsigned n) {
   float fx[8][4] = {};                 // each FX's own return (the sampler's FX, CHOP)
   sendfx_pi::AddReturn(f, n, fx);      // the send FX's return onto 2/3 (PRE) or 0/1 (POST)
   masterfx_pi::Process(f, n);          // the master chain over all of it
+  g_Play.mix(f, n);                    // a take's playback onto MAIN L / R (rec_play.h; idle: nothing)
+  uint8_t st = 0;                      // the voices on PRE / POST: their take files stereo
+  for (int k = 0; k < kVoices; ++k) st |= out::control.route[k] != out::kTrk ? 1u << k : 0;
+  g_Rec.set_stereo_voices(st);
+  if (g_Rec.wants_side()) g_Rec.out_block(v, fx, n, lr, pairs);   // the voices as rendered, the FX, the pairs
   if (samp::wants_voices()) samp::voice_block(v, (int)n, lr, fx);   // the sampler's Sidecar voice (bridge::samp_voices)
 }
 
@@ -283,6 +292,7 @@ void transport_out(int32_t (*f)[12], unsigned n) {
 void transport_in(const int32_t (*f)[12], unsigned n) {
   const int32_t* b = &f[0][0];
   const int k = (int)n;
+  if (g_Rec.wants_in()) g_Rec.in_block(f, n);   // the recorder: the selected channels into its ring (rec_pi.h)
   if (samp::wants_in() || samp::asamp_wants_in())   // the sampler and the auto-sampler (bridge::samp_in)
     samp::in_block(b, k, 12), samp::asamp_in_block(b, k, 12);
   if (ui::tap_on()) ui::tap_in(b, k, 12);                      // the remote UI's SCOPE / meters
@@ -347,6 +357,7 @@ bool engine_start(const EngineOpts& o, const MidiOut& out) {
   }
   for (int k = 0; k < 2000 && (idle_prepare() || idle_save()); ++k) {
   }
+  rec_init(o.card, o.log_sink);   // the recorder's memory and the boot scan of /Recordings, as the Pi's kernel after bridge::begin
   // The Rytm MKII's profile, as the Pi's driver sets it at a USB claim (core/device/device.cpp by_usb)
   const device::Profile* box = device::by_usb(0x1935, 0x0b48);
   if (!box) {

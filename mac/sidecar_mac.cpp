@@ -23,6 +23,7 @@
 
 #include "core.h"
 #include "engine_mac.h"
+#include "rec_mac.h"
 #include "fake_rytm.h"
 #include "midi_coremidi.h"
 #include "ob_iokit.h"
@@ -48,7 +49,8 @@ bool mkdirs(const std::string& path) {   // mkdir -p
 //
 // What is printed: by default only what needs attention (the core's own log has no levels, so a line is kept when it
 // reads like a problem: kWarnWords); with --verbose, everything, the per-second status line and the stall tables too.
-Spsc<char, 1u << 16> g_log;
+Spsc<char, 1u << 16> g_log;       // the engine thread's lines (and main's before it starts)
+Spsc<char, 1u << 16> g_log_card;  // the card thread's (the recorder: rec_mac.h): a ring each, one producer each
 std::atomic<uint32_t> g_log_dropped{0};
 bool g_verbose;
 
@@ -71,22 +73,27 @@ void log_sink(const char* line, int n) {
   if (n <= 0) return;
   if (!g_verbose && !reads_like_a_problem(line, n)) return;
   bool nl = line[n - 1] == '\n';
-  if ((uint32_t)n + 1 > (1u << 16) - g_log.size()) {   // one producer (the engine thread), so the room cannot shrink
+  Spsc<char, 1u << 16>& r = mac::on_rec_thread() ? g_log_card : g_log;
+  if ((uint32_t)n + 1 > (1u << 16) - r.size()) {   // one producer a ring, so the room cannot shrink
     ++g_log_dropped;
     return;
   }
-  for (int i = 0; i < n; ++i) g_log.push(line[i]);
-  if (!nl) g_log.push('\n');
+  for (int i = 0; i < n; ++i) r.push(line[i]);
+  if (!nl) r.push('\n');
 }
 
-void log_drain() {
-  static char buf[4096];
-  static int n;
+void log_drain_ring(Spsc<char, 1u << 16>& r, char* buf, int* n) {
   char c;
-  while (g_log.pop(&c)) {
-    if (n < (int)sizeof buf - 1) buf[n++] = c;
-    if (c == '\n') printf("[core] %.*s", n, buf), n = 0;
+  while (r.pop(&c)) {
+    if (*n < 4095) buf[(*n)++] = c;
+    if (c == '\n') printf("[core] %.*s", *n, buf), *n = 0;
   }
+}
+void log_drain() {
+  static char a[4096], b[4096];
+  static int na, nb;
+  log_drain_ring(g_log, a, &na);
+  log_drain_ring(g_log_card, b, &nb);
 }
 
 // The real-time check: each of main's passes (20 a second) asks the scheduler whether the thread runs real-time now,
@@ -218,7 +225,14 @@ int main(int argc, char** argv) {
     out.sysex = mac::midi_send_sysex;
     out.short_msg = mac::midi_send_short;
   }
+  o.log_sink = log_sink;
   if (!mac::engine_start(o, out)) return 1;
+  {
+    std::vector<std::string> rc;   // --cmd rec= / play=: the card thread's (rec_mac.h)
+    for (const std::string& c : o.cmds)
+      if (mac::is_rec_command(c)) rc.push_back(c);
+    if (!mac::rec_start(rc)) return fprintf(stderr, "sidecar-mac: no card thread (the recorder)\n"), 1;
+  }
   if (fake ? !mac::fake_start(wav, seconds, burst_at, burst_ch) : !mac::ob_start(reads)) return fprintf(stderr, "sidecar-mac: no transport thread\n"), 1;
 
   int64_t t0 = mac::now_us(), next = t0 + 1000000;
@@ -310,6 +324,7 @@ int main(int argc, char** argv) {
   if (fake) mac::fake_stop();
   else mac::ob_stop();
   mac::engine_stop();
+  mac::rec_stop();   // (a take still recording stays as it is: the next start's boot scan repairs it, as after a Pi's power cut)
   log_drain();
   if (g_log_dropped) printf("sidecar-mac: %u log lines dropped (the log ring was full)\n", (unsigned)g_log_dropped);
   mac::EngineStats e = mac::engine_stats_take();
