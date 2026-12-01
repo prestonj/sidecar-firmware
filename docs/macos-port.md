@@ -47,6 +47,51 @@ How the Rytm talks to a host **[read]**:
 | HDMI touchscreen UI (`pi/ui`, LVGL) | Dropped at first. The Rytm's own remote pages (core/ui) and the web page cover editing |
 | Web server (`web.cpp`, `web_ws.cpp`: Circle sockets) | A small POSIX HTTP/WebSocket server reusing the Circle-free handlers (phase 3) |
 
+## 2a. Deltas from the Pi
+
+**Rule: the Mac port behaves like the Pi engine.** It reuses the Pi's files unchanged where it can (`output.cpp`,
+`midi_in.cpp`, `sendfx_pi.cpp`, `masterfx_pi.cpp`, `spectrum_pi.cpp`) and follows the Pi's code paths where it cannot.
+A delta is acceptable only when it cannot reasonably be avoided, and every one is listed here. Proposing a new one
+means adding it to this list and getting an OK first.
+
+Rejected so far (avoidable): **sending OUT blocks ahead of the Rytm** (`--out-lead`). The Pi paces OUT strictly, one
+block per IN block (`obout=paced`), and never sends ahead; the Mac does the same.
+
+Tried and dropped (not needed): **a separate thread for the OUT writes**. On hardware, when `WritePipeAsync` blocked
+(up to 1.6 ms), `ReadPipeAsync` blocked at the same moment on the other thread, so the IN side stalled just the same;
+the stalls were neither fewer nor shorter. The 16-read queue is what absorbs them.
+
+### Behaviour: what a user could notice
+
+| Delta | Pi | Mac | Why |
+|---|---|---|---|
+| Output FIFO target | 96 frames, 2 ms (`kernel.h FifoUsb`) | 256 frames, 5.3 ms (`--fifo`) | Taken from `sidecar_emu`, not chosen against the Pi. 3.3 ms more latency than the Pi. **Avoidable: to review** (the fake Rytm ran 64 frames without underruns; hardware not yet tried at 96) |
+| IN transfers queued | 8 (`oburbs=8`) | 16 (`--reads`) | Measured on macOS: its USB stack sometimes holds both pipes' calls for 1.4 to 2.8 ms; 8 reads (1.2 ms) let the queue run dry, 16 (2.3 ms) absorbed every stall since. Adds no latency (a block is delivered as soon as it arrives) |
+| The SYSTEM page's status | Overbridge, underruns, 3 cores' load, the recorder, Ethernet / Wi-Fi, the IP address, U1..U5 | Overbridge and underruns only | Not filled in yet (`engine_mac.cpp status_tick`). Avoidable for the CPU load and U1..U5 |
+| Boxes | Rytm MKII, Analog Four MKII, Digitakt (`device::by_usb`) | Rytm MKII only | Phase 1 scope |
+| A stock Rytm's notes (`notes=on`, off by default) | the note adapter plays PLAITS from them | not ported | Off by default on the Pi too, so no difference at the defaults |
+| Restart for another state folder | the Pi reboots | `sidecar-mac` restarts itself (`execv`) | No reboot on a Mac; the same as `sidecar_emu` |
+| Not ported yet | the recorder, LIVE IN, the sampler, insert FX, the looper, sidechain, GRANULAR's live input, the scope, user machines from the card, the web page, the touchscreen, USB-C to a computer, Wi-Fi | - | Phase 2 and later (section 3); section 2 lists what the Mac will not have |
+
+### Structure: the same behaviour, arranged differently
+
+| Pi | Mac | Why |
+|---|---|---|
+| Circle, bare metal, four cores | macOS threads with the Mach time-constraint policy | The platform |
+| Render cores 1 and 2 render half the voices each; core 3 runs control | One engine thread renders all 8 voices and runs control | Rendering takes 3 to 20 us a block on the Mac, far under the budget; `core/engine.h`'s single-thread rule holds by construction |
+| Core 0's USB interrupt handles IN and fills OUT in the same context | One USB thread handles IN and fills OUT in the same completion | The same arrangement on a thread. (A separate OUT thread was tried and dropped: it did not reduce the stalls, see the IN transfers row) |
+| Circle's xHCI driver, patched (URB queue) | IOKit's USB user client | The platform |
+| USB MIDI read and written directly on the Rytm's endpoints, the sends through `UsbMidiMerge` | CoreMIDI (shared with other apps); the engine's sends go straight to `MIDISend` | The platform: CoreMIDI owns the Rytm's MIDI interface on a Mac. The parsing and routing are the Pi's (`midi_in.cpp`, `cores.cpp`'s callbacks) |
+| `rec_pi::Transport` passes the Rytm's clock to `sendfx_pi::Clock` | the engine's realtime callback calls `sendfx_pi::Clock` directly | The recorder is not ported yet; STUTTER gets the same clock |
+| The card is an SD card (FatFs, `cardq` on core 0) | A folder (`core/host/platform_host.cpp`) | The core's own Mac port |
+
+### Tooling: Mac only, no effect on the sound
+
+`--fake` (a stand-in for the Rytm's clock) with `--trig`, `--in-burst` and `--out-wav`; `--cmd` (a subset of the Pi
+console: the send and master FX commands); the quiet default output and `--verbose`; the stall flight recorder, the
+IOKit call timings and the real-time check; the raw note and CC tracking; the send FX watch; the single-copy lock.
+They observe and report, and change nothing the engine does.
+
 ## 3. Phases
 
 Each phase ends with something that runs and a test that says whether it worked.

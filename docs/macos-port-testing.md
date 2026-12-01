@@ -15,7 +15,7 @@ example `rel0-5-2-os1.74`).
 | 1 | The Rytm re-triggers an old CHRO note after every pad release | sidecar-mods (or stock Rytm behaviour) | Draft report below, not filed |
 | 2 | The double stop's all-sound-off skips the pads' auto channel | sidecar-firmware (core) | Draft report below, not filed |
 | 3 | The Mac port dropped the Rytm's plain MIDI (note-offs, CCs) | Mac port | Fixed |
-| 4 | Occasional USB completion stalls of 1 to 5 ms on macOS | Mac port | Mitigated, still under investigation |
+| 4 | Occasional USB completion stalls of 1.4 to 2.8 ms on macOS | Mac port | In macOS's USB stack; absorbed by 16 queued reads |
 | 5 | HALO sounds quiet even with the sends at 127 | Probably neither (by design, or the Rytm's PRE path) | Measured, open question |
 
 ---
@@ -145,12 +145,24 @@ Not an upstream issue. Details: docs/macos-port.md, Phase 1.
 
 ## 4. Mac port: USB completion stalls
 
-A few times in a long session, the USB thread receives no Overbridge completion for 1 to 5 ms, then a burst. With 16
-reads queued (2.3 ms) the 1.6 ms stalls are absorbed; the 5 ms one left blocks out of order. Measured so far: the
-completions are delayed on the Mac's side (they arrive 10 to 20 us apart afterwards, faster than the bus can carry
-them), no real-time demotion was seen, and both IOKit calls (`WritePipeAsync`, `ReadPipeAsync`) sometimes take 300 to
-870 us. The leading hypothesis is contention with the Rytm's MIDI traffic on the same USB device **[inferred]**. Not
-an upstream issue. Details and the measurements: docs/macos-port.md, Phase 0 and Phase 1.
+A few times in a session (about one every two minutes), the USB thread gets no Overbridge completion for 1.4 to 2.8
+ms, then a burst of them. What the flight recorder showed on hardware **[measured]**:
+
+- **The pause is inside macOS's USB stack.** Afterwards the completions arrive 6 to 20 us apart, faster than the bus
+  can carry them: the transfers had completed and were held. In the same second, both IOKit calls blocked for about
+  the stall's length, `WritePipeAsync` and `ReadPipeAsync`, even when they ran on separate threads (1,628 and 1,583 us
+  at one 1.64 ms stall). Our own handling of each completion took 1 to 2 us around it. No thread lost real time.
+- **Not MIDI.** The earlier guess (the Rytm's MIDI bursts contending on the same USB device) did not hold: in captured
+  stalls almost no MIDI arrived, and they came with nothing being played.
+- **Tried and dropped: a separate thread for the OUT writes.** It kept a blocked write out of the IN completion, but
+  the IN thread then blocked in its own `ReadPipeAsync` instead: 3 stalls in 5 minutes (1.4 to 1.6 ms) against about 2
+  before. As a delta from the Pi with no benefit, it was not kept.
+- **What absorbs them: 16 queued reads (2.3 ms).** With 8 (the Pi's default, 1.2 ms) a stall ran the queue dry and
+  blocks came back out of order. With 16, every stall since was absorbed: no gaps, late blocks, underruns or lost OUT
+  blocks.
+
+A stall longer than 2.3 ms would still lose blocks. None has been seen with 16 reads; the longest seen at all was
+2.8 ms (with 16 reads, before the logging moved off the real-time thread). Not an upstream issue.
 
 ## 5. Open question: HALO sounds quiet with the sends at 127
 
