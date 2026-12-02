@@ -82,8 +82,8 @@ void on_sysex(const uint8_t* m, int n) {
 }
 // The Rytm's channel messages: its pads' notes and their note-offs, its CCs. As the Pi's OnChannel with the mods on
 // (no note adapter): the LFOs' TRIG and MIDI learn (bridge.cpp lfo_midi), then the pads' notes and live chords
-// (poly::midi, which also releases a channel's held notes on CC 120 / 123: the Rytm's double stop). The Pi also tells
-// its send FX about CC 120 (sendfx_pi::AllSoundOff); the send FX come to the Mac in Phase 2.
+// (poly::midi, which also releases a channel's held notes on CC 120 / 123: the Rytm's double stop), and CC 120 to the
+// send FX (sendfx_pi::AllSoundOff), as the Pi's OnChannel.
 // The stuck-note check (a held PLAITS note after hammering the CHRO pads): the Rytm's notes as it sent them, kept here
 // apart from the core, so a stuck note can be told apart: the Rytm never sent its note-off (a note listed below as held
 // for seconds), or it did and the core kept the note anyway (core/poly.h: a note-off within kStealMs = 5 ms of

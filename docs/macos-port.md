@@ -41,7 +41,7 @@ How the Rytm talks to a host **[read]**:
 | Pi feature | On the Mac |
 |---|---|
 | Circle, multicore handshake (`cores.cpp`), xHCI patches | Replaced by threads (section 4) |
-| `ob_usb.cpp` (Circle xHCI driver) | Replaced by a libusb transport |
+| `ob_usb.cpp` (Circle xHCI driver) | Replaced by an IOKit transport (`mac/ob_iokit.cpp`; libusb was measured and dropped in Phase 0) |
 | USB-C gadget: computer audio and MIDI (`sidecar_gadget.cpp`, `usbc_pi`, `usbnet_pi`) | Not needed: the Mac *is* the computer. See phase 5 for audio into a DAW |
 | Wi-Fi, SD card tools, self-update, fan, blackbox | Dropped |
 | HDMI touchscreen UI (`pi/ui`, LVGL) | Dropped at first. The Rytm's own remote pages (core/ui) and the web page cover editing |
@@ -75,6 +75,8 @@ the stalls were neither fewer nor shorter. The 16-read queue is what absorbs the
 | The recorder's ring | `recbuf=MB` on the cmdline, else from the free heap | 256 MB (what a 4 GB Pi gets) | No cmdline on the Mac |
 | Take names | `<project>_<date>_<time>` once the web page has set the clock | `<project>_take-NNN` | The Pi's clock comes from its web page (`POST /time`), which the Mac does not have yet |
 | Quitting mid-take | (a power cut) | Ctrl-C leaves the take as a power cut would: the next start repairs it, the audio not yet written (up to 768 KB a file, about 5 s of a 24-bit channel) is lost | The Pi has no quit; a clean stop on quit would be Mac-only behaviour: not added |
+| The MIDI machine's USB outputs; the auto-sampler's EXT outputs | to the computer (USB-C) and to USB-A devices (`bridge::midim_set_out`, `asamp_set_midi_out`) | not set: the MIDI machine plays to DIN only (through the Rytm, the core's own path); the auto-sampler has no EXT outputs | No USB-C gadget or USB-A host on the Mac. CoreMIDI ports for them would be a new feature |
+| The spectrum's audio tap | `spectrum_pi::FromOut` in the OUT fill | not called | Its readers are the web page and the touchscreen, which the Mac does not have; Phase 3 would add the call |
 | Not ported yet | the web page, the touchscreen, USB-C to a computer, Wi-Fi | - | Phase 2 and later (section 3); section 2 lists what the Mac will not have |
 
 ### Structure: the same behaviour, arranged differently
@@ -158,7 +160,7 @@ Sidecar machine plays. `ob_probe --midi` counts them.
 
 ```
 brew install libusb
-make -C mac
+make -C mac probes
 ```
 
 1. On the Rytm: SETTINGS > SYSTEM > USB CONFIG set to OVERBRIDGE. Plug it straight into the Mac, without a hub.

@@ -70,11 +70,13 @@ void engine_set_streaming(bool on);
 // pi/engine/ob_usb.cpp. Both transports call these, so they cannot drift apart.
 // A new stream: the FIFO fades in again, the master chain's rings are forgotten.
 void transport_stream_start();
-// One host -> Rytm block's frames (n = 7): the voices from the FIFO, their sends queued for the send FX, the send FX's
-// return added, the master chain over all of it (FillOut's order).
+// One host -> Rytm block's frames (n = 7), in ob_usb.cpp's OUT fill order: the voices from the FIFO, their sends to the
+// send FX, the send FX's return, the master chain, a take's playback, the browser's preview; then the recorder's and
+// the sampler's copies of the voices.
 void transport_out(int32_t (*f)[12], unsigned n);
-// One Rytm -> host block's frames (n = 7, the 12 channels, int32 full scale): the voice stems (IN 2..9) to the send FX
-// and to the master chain's SRC MIX when they want them.
+// One Rytm -> host block's frames (n = 7, the 12 channels, int32 full scale) to every IN consumer, in ob_usb.cpp's order,
+// each only while it wants audio: the recorder, the sampler, the scope, GRANULAR, LIVE IN, the sidechain, stereo=measure,
+// the latency click, the send FX's stems, SRC MIX.
 void transport_in(const int32_t (*f)[12], unsigned n);
 
 }  // namespace mac
