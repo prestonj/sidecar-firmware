@@ -24,7 +24,7 @@ below, in its order and in short, with the Mac's status.
 | CHORUS, COMB, CRUSH, RINGMOD | Rytm |
 | HALO | Rytm, fake |
 | SIDECAR folder in the sample browser; LOAD TO PROJ | Rytm: the browser. check: LOAD TO PROJ |
-| User machines in U1..U5; slot reasons (!ROOM, !CRSH, !TIME) | fake: packages load. check: one played (needs a machine package on the card) |
+| User machines in U1..U5; slot reasons (!ROOM, !CRSH, !TIME) | Rytm: a machine from the release's plugins zip played. fake: packages load, one plays. check: the slot reasons |
 | LFOs: 8, on voice parameters and FX P2..P5, saved per kit | check |
 | DSP SAMPLE MOD: ONE, LOOP, SLICE, GRAIN, STRCH, PLUCK, WAVE | Rytm |
 | Voices released and FX tails cleared on a reconnect | Rytm: replug runs the link-lost hooks. check: a tail cut on replug |
@@ -147,4 +147,5 @@ Grouped so each block is one sitting. Each needs `sidecar-mac` running, as usual
 5. **Projects and state:** LOAD TO PROJ, change the Rytm's project slot, the project trash, an edit that survives a
    restart, a Rytm restart and a replug while a tail rings (the SRC view after it).
 6. **Start order:** `sidecar-mac` first then the Rytm, and the other way round (the connect screen).
-7. **User machines and effects:** needs the release's machine and effect packages in the card folder's `Plugins/`.
+7. **User effects and the slot reasons:** the release's plugins zip unpacked into the card folder's `Plugins/` (a user
+   machine already played from it).
