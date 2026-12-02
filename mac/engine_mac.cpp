@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include <dispatch/dispatch.h>
+
 #include <atomic>
 
 #include "bridge.h"   // pi/engine: the engine entry points the Pi's cores, kernel and USB driver call
@@ -47,6 +49,19 @@ pthread_t g_thread;
 std::atomic<bool> g_run{false}, g_restart{false}, g_streaming{false};
 EngineStats g_st;   // the engine thread writes; engine_stats_take reads and resets the take fields
 std::atomic<uint32_t> g_bytes_dropped{0};   // MIDI bytes the full ring refused (counted, as the Pi's "lost")
+
+// The engine thread's sleep, as the Pi's control core waits (cores.cpp Control: wfe, woken by core 0's OUT fill or a MIDI
+// byte): it sleeps on g_wake while it has nothing to do, and the transport wakes it as soon as the FIFO has room for a
+// render block, the MIDI side as soon as bytes come. The timeout keeps the ticks going without either (the LFOs and
+// the remote UI want about a millisecond). g_sleeping makes a wake cost nothing while the thread is busy: only the
+// side that finds it asleep signals.
+dispatch_semaphore_t g_wake;
+std::atomic<bool> g_sleeping{false};
+constexpr int64_t kSleepNs = 1000000;   // 1 ms
+void wake_engine() {
+  if (g_sleeping.load(std::memory_order_acquire) && g_sleeping.exchange(false, std::memory_order_acq_rel))
+    dispatch_semaphore_signal(g_wake);
+}
 
 // The Rytm's MIDI, CoreMIDI thread -> engine thread: the whole byte stream in order, in a lock-free ring (one
 // producer, one consumer). The engine thread takes it as the Pi's control core does (pi/engine/cores.cpp: g_MidiIn's
@@ -254,9 +269,15 @@ void* engine_thread(void*) {
     uint32_t us = (uint32_t)(now_us() - t);
     if (us > g_st.pass_max_us) g_st.pass_max_us = us;
     g_busy_us += us;   // the SYSTEM page's load (status_tick)
-    // Nothing to do: wait a quarter of a render block's worth of a 256-frame FIFO. The transport takes 7 frames a
-    // block; a 12-frame render block frees up every 250 us.
-    if (!worked) usleep(250);
+    if (!worked) {   // nothing to do: sleep until the transport or the MIDI side wakes it, 1 ms at most
+      g_sleeping.store(true, std::memory_order_release);
+      // (looked at again after the flag is up: a wake that came just before it would otherwise be missed)
+      if (g_out.Level() + kBlock <= g_o.fifo_target || g_rx.size() != 0)
+        g_sleeping.store(false, std::memory_order_release);
+      else
+        dispatch_semaphore_wait(g_wake, dispatch_time(DISPATCH_TIME_NOW, kSleepNs));
+      g_sleeping.store(false, std::memory_order_release);
+    }
   }
   return nullptr;
 }
@@ -282,6 +303,7 @@ void transport_out(int32_t (*f)[12], unsigned n) {
   Output::Taps taps;
   taps.lr = lr, taps.feed = feed, taps.pairs = pairs;
   g_out.Pull(f, n, v, &taps);
+  if (g_out.Level() + kBlock <= g_o.fifo_target) wake_engine();   // room for a render block (the Pi's OUT fill: sev)
   sendfx_pi::FromVoices(v, n, feed);   // the voices' sends to the FX buses
   float fx[8][4] = {};                 // each FX's own return (the sampler's FX, CHOP)
   sendfx_pi::AddReturn(f, n, fx);      // the send FX's return onto 2/3 (PRE) or 0/1 (POST)
@@ -330,6 +352,7 @@ bool midi_bytes_in(const uint8_t* m, int n) {
     return false;
   }
   for (int i = 0; i < n; ++i) g_rx.push(m[i]);
+  wake_engine();
   return true;
 }
 
@@ -394,6 +417,7 @@ bool engine_start(const EngineOpts& o, const MidiOut& out) {
     fprintf(stderr, "sidecar-mac: no card thread (the recorder)\n");
     return false;
   }
+  if (!g_wake) g_wake = dispatch_semaphore_create(0);
   g_run = true;
   pthread_attr_t a;
   pthread_attr_init(&a);
