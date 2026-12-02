@@ -32,10 +32,14 @@ Some of the engine's per-block and per-pass logic is written inline in files tha
 | `cores.cpp`: `CEngineCores::Command` | The console's dispatch: `fxin`, `lfo`, `mod`, `scene`, `loop`, `xy`, `learn`, the send and master FX, `rui`, `samp`, `poly_command` | Only the send and master FX (`--cmd`) |
 | `kernel.cpp`, core 0's loop (about lines 2780-2810) | The card steps in order: the card queue, `rec_pi::Poll`, `loop_pi::Poll`, a bundle's step, else the library's, `stor_pi::Poll`, `samp_poll` | The card thread in `mac/rec_mac.cpp` |
 
-A feature added inside one of these sequences reaches the Mac only if someone copies it there too. During the port's
-Phase 2, most of the bugs found on hardware were exactly that: the sidechain's IN feed, the other IN feeds, the browser's
+A feature added inside one of these sequences reaches the Mac only if someone copies it there too. While the port was
+built, most of the bugs found on hardware were exactly that: the sidechain's IN feed, the other IN feeds, the browser's
 preview mix, the sampler's poll and the library's walk had each been added on the Pi inline, and were missing on the
 Mac until a feature was tried and stayed silent.
+
+It happened again while the port was rebased onto `dev`: `a37d124` (#81) added `bridge::all_notes_off()` to
+`OnChannel`'s CC 120 branch in `cores.cpp`. The Mac compiled and passed its tests without it; only reading the diff
+showed that its copy of `OnChannel` needed the same line (now there, with a fake-Rytm test).
 
 ## C. The audio feeds as a hosted file
 
