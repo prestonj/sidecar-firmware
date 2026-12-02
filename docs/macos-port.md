@@ -235,6 +235,8 @@ underruns with the FIFO at 64, 96 or 256 frames.
 - **Testing with the Rytm's OS but no Rytm**: analog-emu runs a stock or patched OS, and `tools/sidecar_emu.cpp` runs
   the engine against it over TCP. A TCP transport for `sidecar-mac` (`pi/engine/tcp_link.h`) would let one host serve
   both (docs/macos-port-upstream.md, E3).
+- **Other desktops.** What Linux or Windows would take, and what would move into common code first:
+  docs/macos-port-other-platforms.md.
 
 Licensing: the Mac build does not link Circle (GPLv3). The project's code is GPL-2.0-or-later; any library added to
 `mac/` must be compatible.
