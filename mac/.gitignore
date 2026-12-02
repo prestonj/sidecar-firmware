@@ -1,3 +1,5 @@
+ob_probe
+ob_probe_iokit
 sidecar-mac
 *.dSYM/
 build/

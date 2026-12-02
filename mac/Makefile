@@ -1,8 +1,14 @@
 # mac/Makefile - the macOS port (docs/macos-port.md).
 #   make -C mac              sidecar-mac, the engine; needs the engines first: make -C core engines (the core is compiled here)
 #   make -C mac test         the fake-Rytm self-test (no hardware)
+#   make -C mac probes       the Overbridge probes (docs/macos-port.md section 6); ob_probe needs libusb (brew install libusb)
 # sidecar-mac needs only the SDK.
+CC ?= cc
 CXX ?= c++
+LIBUSB_CFLAGS ?= $(shell pkg-config --cflags libusb-1.0 2>/dev/null || echo -I$$(brew --prefix libusb)/include/libusb-1.0)
+LIBUSB_LIBS ?= $(shell pkg-config --libs libusb-1.0 2>/dev/null || echo -L$$(brew --prefix libusb)/lib -lusb-1.0)
+CFLAGS ?= -O2 -g
+CFLAGS += -std=c11 -Wall -Wextra
 FRAMEWORKS = -framework CoreMIDI -framework CoreFoundation -lpthread
 
 # ---- sidecar-mac: the core compiled here in the Pi's configuration, not core/build/libcore.dylib. That library is the
@@ -32,6 +38,13 @@ MAC_OBJ_DIR := build/mac
 MAC_OBJS    := $(addprefix $(MAC_OBJ_DIR)/,$(patsubst %.cpp,%.o,$(subst ../,_up/,$(MAC_SRC))))
 
 all: sidecar-mac
+probes: ob_probe ob_probe_iokit
+
+ob_probe: ob_probe.c ob_common.h
+	$(CC) $(CFLAGS) $(LIBUSB_CFLAGS) -o $@ $< $(LIBUSB_LIBS) $(FRAMEWORKS)
+
+ob_probe_iokit: ob_probe_iokit.c ob_common.h
+	$(CC) $(CFLAGS) -o $@ $< -framework IOKit $(FRAMEWORKS)
 
 sidecar-mac: $(MAC_OBJS) $(CORE_OBJS) $(CORE)/build/libengines.a
 	$(CXX) $(CXXFLAGS_MAC) -o $@ $(MAC_OBJS) $(CORE_OBJS) $(CORE)/build/libengines.a -framework IOKit $(FRAMEWORKS)
@@ -63,11 +76,11 @@ $(CORE)/build/libengines.a:
 	@echo "sidecar-mac needs the engines: make -C core engines"; exit 1
 
 clean:
-	rm -f sidecar-mac
+	rm -f ob_probe ob_probe_iokit sidecar-mac
 	rm -rf build
 	rm -rf *.dSYM
 
-.PHONY: all clean
+.PHONY: all probes clean
 
 # The fake-Rytm self-test (no hardware): mac/tests/test_fake.sh
 test: sidecar-mac
