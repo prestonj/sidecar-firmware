@@ -1,4 +1,4 @@
-// mac/ob_iokit.cpp - see ob_iokit.h. Wire format: teensy/libraries/RytmHost/ob_block.h. The Pi's driver for the same
+// mac/ob_iokit.cpp - see ob_iokit.h. Wire format: teensy/libraries/RytmHost/ob_block.h (used here). The Pi's driver for the same
 // stream: pi/engine/ob_usb.cpp. Every completion and resubmission runs on this file's thread.
 #include "ob_iokit.h"
 
@@ -13,16 +13,18 @@
 #include <atomic>
 
 #include "engine_mac.h"
+#include "ob_block.h"   // the wire format, shared with the Pi's driver (teensy/libraries/RytmHost)
 #include "rt.h"
 #include "spsc.h"
 
 namespace mac {
 namespace {
 
-constexpr int kVid = 0x1935, kPid = 0x0b48;   // Analog Rytm MKII, OVERBRIDGE mode
-constexpr int kIfIn = 1, kIfOut = 2, kAlt = 3;
-constexpr uint8_t kEpIn = 0x83, kEpOut = 0x03;
-constexpr int kFrames = 7, kCh = 12, kHdr = 32, kBlock = kHdr + kFrames * kCh * 4;   // 368 bytes
+// The Rytm MKII's Overbridge stream, as ob_block.h describes it
+constexpr int kVid = ob::kVid, kPid = ob::kPidRytmMk2;
+constexpr int kIfIn = ob::kInIface, kIfOut = ob::kOutIface, kAlt = ob::kAlt;
+constexpr uint8_t kEpIn = ob::kInEp, kEpOut = ob::kOutEp;
+constexpr int kFrames = ob::kFramesPerBlock, kCh = ob::kChannels, kBlock = ob::block_bytes(kCh);   // 368 bytes
 constexpr int kMaxReads = 32, kOutPool = 32;
 
 typedef IOUSBInterfaceInterface942** Intf;
@@ -64,14 +66,6 @@ uint32_t g_stalls_seen;
 void set_state(const char* s) { g_state.store(s, std::memory_order_release); }
 bool state_has(const char* w) { return strstr(g_state.load(std::memory_order_acquire), w) != nullptr; }
 
-void put_be32(uint8_t* b, int32_t v) {
-  uint32_t u = (uint32_t)v;
-  b[0] = u >> 24, b[1] = u >> 16, b[2] = u >> 8, b[3] = u;
-}
-int32_t get_be32(const uint8_t* b) {
-  return (int32_t)((uint32_t)b[0] << 24 | (uint32_t)b[1] << 16 | (uint32_t)b[2] << 8 | b[3]);
-}
-
 // ---- completions
 void out_done(void* refcon, IOReturn r, void* arg0) {
   int i = (int)(intptr_t)refcon;
@@ -92,11 +86,10 @@ void send_out() {
   int32_t fr[kFrames][kCh];
   transport_out(fr, kFrames);   // the voices, the send FX return, the master chain (engine_mac.h)
   uint8_t* b = g_outbuf[i];
-  memset(b, 0, kHdr);
-  b[0] = 0x07, b[1] = 0xFF, b[2] = g_out_ctr >> 8, b[3] = g_out_ctr & 0xFF;
+  ob::write_header(b, g_out_ctr);
   g_out_ctr += kFrames;
   for (int f = 0; f < kFrames; ++f)
-    for (int c = 0; c < kCh; ++c) put_be32(b + kHdr + 4 * (kCh * f + c), fr[f][c]);
+    for (int c = 0; c < kCh; ++c) ob::put_be32(b + ob::kHeaderBytes + 4 * (kCh * f + c), fr[f][c]);
   g_out_busy[i] = true;
   int64_t t = now_us();
   IOReturn r = (*g_if_out)->WritePipeAsync(g_if_out, g_pipe_out, b, kBlock, out_done, (void*)(intptr_t)i);
@@ -156,7 +149,7 @@ void in_done(void* refcon, IOReturn r, void* arg0) {
     if (g_since_us > g_st.max_gap_us) g_st.max_gap_us = g_since_us;
     g_last_in_us = now;
     const uint8_t* b = g_inbuf[i];
-    uint16_t ctr = (uint16_t)(b[2] << 8 | b[3]);
+    uint16_t ctr = ob::block_counter(b);
     int step = kFrames;
     if (g_have_ctr) {   // a step other than +7: a gap (forward) or a late block (back); the audio plays on regardless
       step = (int16_t)(uint16_t)(ctr - g_last_ctr);
@@ -168,7 +161,7 @@ void in_done(void* refcon, IOReturn r, void* arg0) {
     int32_t in[kFrames][kCh];   // the Rytm's 12 channels, int32 full scale
     for (int f = 0; f < kFrames; ++f)
       for (int c = 0; c < kCh; ++c) {
-        in[f][c] = get_be32(b + kHdr + 4 * (kCh * f + c));
+        in[f][c] = ob::block_sample(b, kCh, f, c);
         float a = fabsf((float)in[f][c] / 2147483648.0f);
         if (a > g_st.in_peak[c]) g_st.in_peak[c] = a;
       }
