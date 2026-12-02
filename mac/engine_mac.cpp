@@ -10,43 +10,24 @@
 
 #include <atomic>
 
+#include "bridge.h"   // pi/engine: the engine entry points the Pi's cores, kernel and USB driver call
 #include "core.h"
 #include "device/device.h"
 #include "fx/out.h"
 #include "fx/out_measure.h"
-#include "fx/sidechain.h"
-#include "granular/granular.h"
 #include "inst.h"
-#include "arp/arp.h"
-#include "fx/master.h"
-#include "host_link.h"
-#include "keys.h"
-#include "mod/rytm_param.h"
 #include "usbmidi_merge.h"   // DropResync (pi/engine)
-#include "livein/livein.h"
-#include "lfo.h"
-#include "loop/loop.h"
 #include "masterfx_pi.h"
 #include "midi_in.h"
-#include "midim/midim.h"
-#include "mod/learn.h"
-#include "mod/mod.h"
 #include "poly.h"
 #include "rec_mac.h"
 #include "rec_pi.h"
 #include "rt.h"
-#include "samp/autosamp.h"
 #include "samp/preview.h"
-#include "samp/sampler.h"
-#include "seq/patwrite.h"
-#include "seq/rytm_dump.h"
 #include "seq/seq.h"
 #include "sendfx_pi.h"
-#include "slots.h"
-#include "song/song.h"
 #include "spsc.h"
 #include "ui/extra.h"
-#include "ui/remote.h"
 #include "user/lists.h"
 #include "user/um.h"
 #include "um_host.h"
@@ -80,10 +61,9 @@ void on_sysex(const uint8_t* m, int n) {
   }
   engine_sysex(m, n);
 }
-// The Rytm's channel messages: its pads' notes and their note-offs, its CCs. As the Pi's OnChannel with the mods on
-// (no note adapter): the LFOs' TRIG and MIDI learn (bridge.cpp lfo_midi), then the pads' notes and live chords
-// (poly::midi, which also releases a channel's held notes on CC 120 / 123: the Rytm's double stop), and CC 120 to the
-// send FX (sendfx_pi::AllSoundOff), as the Pi's OnChannel.
+// The Rytm's channel messages: its pads' notes and their note-offs, its CCs. The Pi's OnChannel (cores.cpp) with the
+// mods on (no note adapter): bridge::lfo_midi (the LFOs' TRIG, MIDI learn), bridge::poly_midi (the pads' notes and live
+// chords; it also releases a channel's held notes on CC 120 / 123: the Rytm's double stop), then CC 120 to the send FX.
 // The stuck-note check (a held PLAITS note after hammering the CHRO pads): the Rytm's notes as it sent them, kept here
 // apart from the core, so a stuck note can be told apart: the Rytm never sent its note-off (a note listed below as held
 // for seconds), or it did and the core kept the note anyway (core/poly.h: a note-off within kStealMs = 5 ms of
@@ -103,13 +83,12 @@ void on_channel(uint8_t st, uint8_t d1, uint8_t d2) {
     log("midi: CC %d (%s) on channel %d from the Rytm", n, n == 120 ? "all sound off" : "all notes off", ch + 1);
     for (auto& r : g_raw[ch]) r.on = false;
   }
-  lfo::midi_in(st, d1, d2);
-  learn::midi(0, st, d1, d2);   // port 0: the Rytm's own CCs
-  if (kind == 0xB0 && n == 120) sendfx_pi::AllSoundOff();   // the send FX's tails too (the Pi's OnChannel)
+  bridge::lfo_midi(st, d1, d2);
   uint32_t steals = poly::stats().mono_steals;
-  poly::midi(st, d1, d2);
+  bridge::poly_midi(st, d1, d2);
   if (poly::stats().mono_steals != steals)
     log("midi: channel %d note %d: its note-off kept as the Rytm's mono steal (core/poly.h kStealMs)", ch + 1, n);
+  if (kind == 0xB0 && n == 120) sendfx_pi::AllSoundOff();   // the send FX's tails too
 }
 
 void raw_check() {   // once a second: a note the Rytm has not released for 3 s, said once
@@ -125,19 +104,17 @@ void raw_check() {   // once a second: a note the Rytm has not released for 3 s,
     }
 }
 // F8 FA FB FC (and F2), as cores.cpp OnRealtime: rec_pi::Transport (the recorder's arming, the sampler's PLAY starts,
-// then STUTTER's grid in the send FX), and MIDI on USB-A while a voice sends there (bridge.cpp midim_realtime)
+// then STUTTER's grid in the send FX), and the MIDI machine's clock (bridge::midim_realtime)
 void on_realtime(uint8_t st, uint16_t spp) {
   rec_pi::Transport(st, spp);
-  if (st != 0xF2) midim::realtime(st);
+  bridge::midim_realtime(st);
 }
 MidiIn g_midi_in(on_sysex, on_channel, on_realtime);
 
 void drain_midi() {
   uint8_t b;
-  while (g_rx.pop(&b)) {
-    rytm_dump::byte(b);   // the Rytm pattern dump's reader: its answer outgrows the parser's 512 bytes
-    patwrite::byte(b);    // the pattern writer's answers (FILL)
-    song::byte(b);        // SONG RECORD: the whole stream
+  while (g_rx.pop(&b)) {   // as cores.cpp Control's g_MidiIn loop
+    bridge::rytm_byte(b);   // the long answers' readers first (the Rytm pattern dump, FILL's writer, SONG RECORD)
     g_midi_in.Feed(b);
   }
 }
@@ -149,7 +126,6 @@ void to_rytm(const uint8_t* m, int n) {
 void box_midi(uint8_t st, uint8_t a, uint8_t b) {   // the keys' forward queue (core/keys.h): plain MIDI to the Rytm
   if (g_midi.short_msg) g_midi.short_msg(st, a, b);
 }
-void on_restart() { g_restart = true; }
 
 // --trig / --all-off: the sequencer's way into a voice (core/inst.h), on the engine's clock since the start
 int64_t g_t0;
@@ -167,9 +143,8 @@ void trigs_due() {
   }
 }
 
-// bridge.cpp tick(): the core's ticks only (the Pi's display views and its stats queue are not here)
 // The Rytm's MIDI link, as the Pi's control pass reads it before its tick (cores.cpp: g_bRytmGone, g_bRytmOff,
-// g_bRytmResync, then bridge.cpp rytm_gone / rytm_link / rytm_resync)
+// g_bRytmResync, then bridge::rytm_gone / rytm_link / rytm_resync)
 void link_tick() {
   if (!g_midi.link) return;
   static uint32_t gone_seen;
@@ -177,25 +152,9 @@ void link_tick() {
   bool up;
   uint32_t gone, drops;
   g_midi.link(&up, &gone, &drops);
-  if (gone != gone_seen) {   // bridge::rytm_gone
-    gone_seen = gone;
-    midim::link_lost(), arp::link_lost(), master::link_lost(), mod::rp_link_lost(), core::link_lost();
-  }
-  midim::link_state(up);   // bridge::rytm_link
-  if (resync.tick(drops, up, (uint32_t)now_us())) ui::remote_resync(), midim::resync();   // bridge::rytm_resync
-}
-
-void tick() {
-  if (!hooks.slot_ask) slots_1d(5000);   // the user machines (core/user/um.cpp) send their own 1D
-  ui::remote_tick(now_ms());              // nothing while the Rytm's remote page is closed; asks for a hello again
-  mod::tick(now_us());
-  loop::tick(now_us());
-  device::tick(now_us());
-  poly::tick(now_ms());
-  seq::tick(now_ms());
-  song::tick(now_ms());
-  samp::tick();
-  samp::asamp_tick();
+  if (gone != gone_seen) gone_seen = gone, bridge::rytm_gone();
+  bridge::rytm_link(up);
+  if (resync.tick(drops, up, (uint32_t)now_us())) bridge::rytm_resync();
 }
 
 // The remote UI's status (the Rytm's SYSTEM page), once a second, as the Pi's stats tick queues it
@@ -220,9 +179,10 @@ void sendfx_watch(uint32_t ms) {
   if (g_o.verbose && sendfx_pi::On() && ms - stats_ms >= 5000) stats_ms = ms, sendfx_pi::Command("sendfx");
 }
 
-// The remote UI's SYSTEM page, once a second, filled as kernel.cpp's stats tick fills it: the Overbridge stream, the
-// underruns, the load (one engine thread does the Pi's three cores' work: its share of the second as the first figure,
-// the other two not measured), the recorder (rec_mac.h, the card thread's), U1..U5 (um::ui_view). No network yet.
+// The remote UI's SYSTEM page, once a second, filled as kernel.cpp's stats tick fills it and queued the same way
+// (bridge::rui_status; bridge::tick applies it): the Overbridge stream, the underruns, the load (one engine thread does
+// the Pi's three cores' work: its share of the second as the first figure, the other two not measured), the recorder
+// (rec_mac.h, the card thread's), U1..U5 (um::ui_view). No network.
 void status_tick() {
   static uint32_t said;
   static uint64_t busy_was;
@@ -230,21 +190,18 @@ void status_tick() {
   if (said && ms - said < 1000) return;
   uint32_t span = said ? ms - (said & ~1u) : 0;
   said = ms | 1;
-  ui::RemoteStatus st = {};
-  st.ob = g_streaming ? 1 : 0;
-  st.underruns = g_out.Underflows();
   uint64_t busy = g_busy_us - busy_was;
   busy_was = g_busy_us;
-  st.cpu[0] = span ? (int8_t)(busy / 10 / span > 100 ? 100 : busy / 10 / span) : -1;   // (busy us / (span ms * 1000)) %
-  st.cpu[1] = st.cpu[2] = -1;
+  int load = span ? (int)(busy / 10 / span > 100 ? 100 : busy / 10 / span) : -1;   // (busy us / (span ms * 1000)) %
+  bridge::RuiMore more = {};
   unsigned secs = 0;
-  int rs = rec_ui_state(&secs);   // 0 off (idle), 1 armed, 2 recording; -1 no recorder
-  st.rec = rs < 0 ? 4 : rs == 2 ? 3 : rs == 1 ? 2 : 1;
-  st.rec_secs = secs;
+  int rs = rec_ui_state(&secs);   // 0 off (idle), 1 armed, 2 recording
+  more.rec = rs == 2 ? 3 : rs == 1 ? 2 : 1;
+  more.rec_secs = secs;
   um::UiView uv;
   if (um::ui_view(&uv))
-    for (int i = 0; i < 5; i++) strncpy(st.user[i], uv.slot[i].name, sizeof st.user[i] - 1);
-  ui::remote_status(st);
+    for (int i = 0; i < 5; i++) strncpy(more.user[i], uv.slot[i].name, sizeof more.user[i] - 1);
+  bridge::rui_status(g_streaming ? 1 : 0, g_out.Underflows(), load, -1, -1, &more);
   sendfx_watch(ms);
 }
 
@@ -253,10 +210,9 @@ void render_block() {
   static int16_t l[kBlock][kVoices], r[kBlock][kVoices];
   uint8_t st[kVoices] = {}, bits = 0;
   int64_t t = now_us();
-  // (no stream top-up here: the Pi's RenderBlock has none; the streams are served by idle_stream and the card thread)
-  seq::pre_block();
-  um::pre_block();   // Plugin API 3: the block's transport snapshot for the user machines
-  render_voices(l, kBlock, 0, 0, kVoices, g_mach, r, st);
+  // as cores.cpp RenderBlock (no stream top-up there: idle_stream and the card thread serve the streams)
+  bridge::seq_block();   // the sequencer's notes due in this block, the user machines' transport snapshot
+  bridge::render(l, 0, kVoices, g_mach, r, st);   // one thread renders the 8 voices the Pi's two render cores split
   for (int v = 0; v < kVoices; ++v) bits |= st[v] ? 1 << v : 0;
   g_out.Push(l, kBlock, r, bits);
   // The send FX and the master chain on the stems and voices the transport queued, as the Pi's render core 2 runs them
@@ -281,16 +237,17 @@ void* engine_thread(void*) {
     bool worked = false;
     drain_midi();
     link_tick();
-    tick();
+    bridge::tick();
+    if (bridge::take_restart()) g_restart = true;   // another box's state folder (the Pi's kernel reboots: StopAndReboot)
     status_tick();
     raw_check();
     trigs_due();
     uint32_t level = g_out.Level();
     if (level < g_st.level_min) g_st.level_min = level;
     while (g_out.Level() + kBlock <= g_o.fifo_target) render_block(), worked = true;
-    if (idle_prepare() || idle_save()) worked = true;
+    if (bridge::idle_prepare() || bridge::idle_save()) worked = true;
     else {
-      idle_stream();
+      bridge::idle_stream();
       if (um::idle()) worked = true;   // the user machines: one bounded step
       lists::idle();                   // the pool / lists JSON, when it changed
     }
@@ -329,7 +286,7 @@ void transport_out(int32_t (*f)[12], unsigned n) {
   for (int k = 0; k < kVoices; ++k) st |= out::control.route[k] != out::kTrk ? 1u << k : 0;
   g_Rec.set_stereo_voices(st);
   if (g_Rec.wants_side()) g_Rec.out_block(v, fx, n, lr, pairs);   // the voices as rendered, the FX, the pairs
-  if (samp::wants_voices()) samp::voice_block(v, (int)n, lr, fx);   // the sampler's Sidecar voice (bridge::samp_voices)
+  if (bridge::samp_wants_voices()) bridge::samp_voices(v, (int)n, lr, fx);   // the sampler's Sidecar voice (fx: its FX, CHOP)
 }
 
 // The IN consumers in ob_usb.cpp's order, each fed only while it wants the audio, as there
@@ -337,16 +294,14 @@ void transport_in(const int32_t (*f)[12], unsigned n) {
   const int32_t* b = &f[0][0];
   const int k = (int)n;
   if (g_Rec.wants_in()) g_Rec.in_block(f, n);   // the recorder: the selected channels into its ring (rec_pi.h)
-  if (samp::wants_in() || samp::asamp_wants_in())   // the sampler and the auto-sampler (bridge::samp_in)
-    samp::in_block(b, k, 12), samp::asamp_in_block(b, k, 12);
-  if (ui::tap_on()) ui::tap_in(b, k, 12);                      // the remote UI's SCOPE / meters
-  if (gr::live_wanted()) gr::live_in(b, k, 12);                // GRANULAR's live sources
-  if (livein::wanted()) livein::in_block(b, k, 12);            // LIVE IN's AUDIO IN
-  if (sc::wants_in())   // SIDECHAIN: the stems and AUDIO IN into the key bus, as they come (ob_usb.cpp, bridge::sidechain_in)
-    sc::in_block(b, k, 12, 2, out::device().audio_in);   // the stems are IN 2..9
+  if (bridge::samp_wants_in()) bridge::samp_in(b, k, 12);         // the sampler and the auto-sampler
+  if (bridge::tap_on()) bridge::tap_in(b, k, 12);                 // the remote UI's SCOPE / meters
+  if (bridge::gr_live_on()) bridge::gr_live_in(b, k, 12);         // GRANULAR's live sources
+  if (bridge::livein_on()) bridge::livein_in(b, k, 12);           // LIVE IN's AUDIO IN
+  if (bridge::sidechain_on()) bridge::sidechain_in(b, k, 12);     // SIDECHAIN: the stems and AUDIO IN into the key bus
   if (out::meas::active())   // stereo=measure: MAIN L/R read back
     for (unsigned i = 0; i < n; ++i) out::meas::in_frame(f[i][0], f[i][1]);
-  if (seq::cal_wanted()) seq::cal_audio(b + 2, k, 12, (int64_t)seq::frames());   // the latency click on its way back (bridge::cal_in)
+  if (bridge::cal_on()) bridge::cal_in(b, k, 12);   // the sequencer's latency click on its way back
   bool fx = sendfx_pi::On(), stems = masterfx_pi::WantStems();
   if (!fx && !stems) return;
   int32_t s[8][8];   // the voice stems: Rytm -> host channels 2..9 (track order)
@@ -384,9 +339,7 @@ bool engine_start(const EngineOpts& o, const MidiOut& out) {
   g_st.level_min = 0xFFFFFFFFu;
   snprintf(g_st.rt, sizeof g_st.rt, "not started");
   host_set_card(o.card.c_str());
-  hooks.to_rytm = to_rytm;
-  hooks.device_restart = on_restart;
-  keys::set_forward(box_midi);
+  bridge::keys_set_forward(box_midi);   // the keys' plain MIDI to the Rytm (the Pi's KeysToRytm)
   // The send FX's state (about 5.9 MB) built now, as the Pi's kernel does at boot (sendfx_pi::Init), so the first
   // Render on the real-time engine thread does not allocate it. 64-byte aligned, kept for the program's life.
   void* fx_mem = nullptr;
@@ -395,11 +348,11 @@ bool engine_start(const EngineOpts& o, const MidiOut& out) {
     return false;
   }
   sendfx_pi::Init(fx_mem);
-  if (!engine_begin()) {
+  if (!bridge::begin(to_rytm)) {   // core::hooks.to_rytm, the restart hook, engine_begin (the kernel's bridge::begin)
     fprintf(stderr, "sidecar-mac: the engine did not start on %s\n", o.card.c_str());
     return false;
   }
-  for (int k = 0; k < 2000 && (idle_prepare() || idle_save()); ++k) {
+  for (int k = 0; k < 2000 && (bridge::idle_prepare() || bridge::idle_save()); ++k) {
   }
   um::begin(host_um_exec(), "/Plugins");   // the user machines: the card's /Plugins (um_pi.cpp; the arena is um_host.cpp's MAP_JIT)
   rec_init(o.card, o.log_sink);   // the recorder's memory and the boot scan of /Recordings, as the Pi's kernel after bridge::begin
@@ -418,7 +371,7 @@ bool engine_start(const EngineOpts& o, const MidiOut& out) {
   g_out.SetOutControl(&out::control);   // the voices' OUT routes (core/fx/out.h), as the Pi's kernel sets it
   g_out.SetMode(Output::kTracks);       // the Pi's default (out=tracks): each voice on its track's channel
   g_out.SetFifoTarget(o.fifo_target);
-  livein::set_fifo((int)o.fifo_target);   // LIVE IN's latency estimate, as the Pi's kernel sets it (bridge::livein_fifo)
+  bridge::livein_fifo(o.fifo_target);   // LIVE IN's latency estimate, as the Pi's kernel sets it
   // The card thread before the engine thread: once the card queue has its worker, the engine thread's card requests
   // (a stream's refill, a save) are posted to it. Started after, the engine thread's first passes would read and write
   // files itself, on a real-time thread. Its --cmd rec= / play= lines are its own (rec_mac.h).
@@ -443,9 +396,9 @@ void engine_stop() {
   g_run = false;
   pthread_join(g_thread, nullptr);
   // the edits that wait to settle, written now (as the Pi's power-off does), then the saves until nothing is left
-  idle_flush(true);
-  for (int k = 0; k < 5000 && !idle_settled(); ++k) {
-    if (!idle_prepare() && !idle_save()) idle_stream();
+  bridge::save_flush(true);
+  for (int k = 0; k < 5000 && !bridge::save_settled(); ++k) {
+    if (!bridge::idle_prepare() && !bridge::idle_save()) bridge::idle_stream();
     usleep(1000);
   }
 }

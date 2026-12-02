@@ -30,6 +30,7 @@ CXXFLAGS_MAC := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -ffp-contr
                 -I. -I$(CORE) -I$(CORE)/host -I$(RMPSRC) -I../sdk $(ENG_INC) -I../pi/engine -Ishim
 MAC_SRC := sidecar_mac.cpp engine_mac.cpp ob_iokit.cpp midi_coremidi.cpp fake_rytm.cpp ../pi/engine/output.cpp ../pi/engine/midi_in.cpp ../pi/engine/sendfx_pi.cpp ../pi/engine/masterfx_pi.cpp ../pi/engine/spectrum_pi.cpp \
            rec_mac.cpp ../pi/engine/recorder.cpp ../pi/engine/rec_play.cpp ../pi/engine/rec_pi.cpp ../pi/engine/stor_vol.cpp build/pi/lib_pi.cpp build/pi/bundle_pi.cpp \
+           build/pi/bridge.cpp build/pi/morph_pi.cpp build/pi/loopview_pi.cpp build/pi/xypad_pi.cpp build/pi/song_pi.cpp \
            shim/shim_mac.cpp shim/ff_posix.cpp shim/dir_posix.cpp
 # One object a source, with its header dependencies (-MMD): a changed header anywhere (pi/engine's, the core's, mac's)
 # rebuilds what includes it, so an upstream merge never leaves a stale sidecar-mac.

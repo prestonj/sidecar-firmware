@@ -102,18 +102,16 @@ They observe and report, and change nothing the engine does.
 
 ### Tech debt: for later
 
-- **`--cmd` covers only the send and master FX commands.** The Pi's console runs every core command through
-  `poly_command` in `pi/engine/bridge.cpp` (`ins=`, `out=`, `mfx=`, `amp=`, `livein=` and the rest). The Mac cannot
-  link `bridge.cpp` (Pi-only dependencies), so the full list would be a copy in `mac/engine_mac.cpp` that calls the
-  same core handlers, edits no Pi file, and can fall behind when upstream adds a command. Until then, insert FX
-  (`ins=`) has no automated Mac test; it is checked on the Rytm's INSERT page. Options: add only the handlers a test
-  needs (`ins=` first), copy the whole list, or propose upstream that the list move into the core so both ports share
-  it.
-- **Copies and stubs for `rec_pi.cpp`** (`mac/shim/shim_mac.cpp`): eight `bridge::` functions copied from
-  `pi/engine/bridge.cpp` (the REC page's and playback's state, `card_busy`, `project`, `samp_transport`), which can fall
-  behind upstream the same way; stubs for Pi parts the Mac lacks (`stor_pi::Transport`, the storage bench;
-  `fsweb::live_take`, the web page's).
-- **Hosted Pi files compiled from copies** (`mac/build/pi/`: `lib_pi.cpp`, `bundle_pi.cpp`): byte copies made at build
+- **`--cmd` covers only the send and master FX commands.** The Pi's console dispatches every command in
+  `CEngineCores::Command` (`pi/engine/cores.cpp`, Circle): `fxin`, `lfo`, `mod`, `scene`, `loop`, `xy`, `learn`, the send and
+  master FX, `rui`, `samp`, then `poly_command` (`ins=`, `out=`, `mfx=`, `amp=`, `livein=` and the rest). The handlers
+  themselves are in `bridge.cpp`, which the Mac now links, so a full `--cmd` would be a copy of that one dispatch list.
+  Better: move the list into `bridge.cpp` upstream (docs/macos-port-upstream.md, D), and both ports call it. Until then,
+  insert FX (`ins=`) has no automated Mac test; it is checked on the Rytm's INSERT page.
+- **Stubs for `rec_pi.cpp`** (`mac/shim/shim_mac.cpp`): for Pi parts the Mac lacks (`stor_pi::Transport`, the storage
+  bench; `fsweb::live_take`, the web page's). The `bridge::` functions it once copied now come from `bridge.cpp` itself.
+- **Hosted Pi files compiled from copies** (`mac/build/pi/`: `lib_pi.cpp`, `bundle_pi.cpp`, `bridge.cpp` and the
+  display views its `tick()` calls: `morph_pi.cpp`, `loopview_pi.cpp`, `xypad_pi.cpp`, `song_pi.cpp`): byte copies made at build
   time, so their `#include "core_port.h"` finds the core's Mac port instead of `pi/engine/core_port.h` beside them, as
   `pi/engine/tests/Makefile` does for `ob_usb.cpp`. The sources are unchanged; a Pi file added this way needs the same.
 
@@ -250,7 +248,7 @@ What is in `mac/` **[read: the code]**:
 | File | What |
 |---|---|
 | `sidecar_mac.cpp` | `main`: options, the card folder (`~/Library/Application Support/Sidecar/card` unless `--card`), a status line a second, Ctrl-C, the restart the core asks for (`execv`, as `sidecar_emu`) |
-| `engine_mac.{h,cpp}` | The engine thread: the Pi control core's pass (`pi/engine/cores.cpp`): the ticks of `bridge.cpp tick()`, render to the FIFO's target, one idle step (`idle_prepare` / `idle_save` / `idle_stream`, `um::idle`, `lists::idle`). The Rytm MKII's profile (`device::by_usb(0x1935, 0x0b48)`), TRACKS mode, `out::control`. SysEx from CoreMIDI arrives through a lock-free byte ring, so every `core::` call stays on this one thread (`core/engine.h`'s rule) |
+| `engine_mac.{h,cpp}` | The engine thread: the Pi control core's pass (`pi/engine/cores.cpp`), calling the same `bridge::` entry points (`pi/engine/bridge.cpp`, linked): the MIDI bytes, the link flags, `bridge::tick`, render to the FIFO's target, one idle step (`idle_prepare` / `idle_save` / `idle_stream`, `um::idle`, `lists::idle`). The IN and OUT feeds in `ob_usb.cpp`'s order, through the same `bridge::` calls. The Rytm MKII's profile (`device::by_usb(0x1935, 0x0b48)`), TRACKS mode, `out::control`. SysEx from CoreMIDI arrives through a lock-free byte ring, so every `core::` call stays on this one thread (`core/engine.h`'s rule) |
 | `ob_iokit.{h,cpp}` | The Overbridge stream: Phase 0's IOKit design (8 reads of 1 block, a real-time run loop), OUT frames from `Output::Pull`, `Output::Reset` at each new stream. Waits for the Rytm, streams, and goes back to waiting when it is unplugged (a replug reopens it) |
 | `midi_coremidi.{h,cpp}` | The Rytm's USB MIDI by name: SysEx in to the engine's ring, the engine's SysEx and plain MIDI out. Reconnects when the MIDI setup changes |
 | `fake_rytm.{h,cpp}` | A stand-in for the Rytm's clock: a real-time thread takes 7 frames every 145.8 us; `--out-wav` writes the 12 channels |
