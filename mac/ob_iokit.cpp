@@ -30,7 +30,9 @@ typedef IOUSBInterfaceInterface942** Intf;
 pthread_t g_thread;
 std::atomic<bool> g_run{false};
 int g_reads = 8;
-ObStats g_st;   // written on the thread; ob_stats_take copies and resets the take fields
+ObStats g_st;   // written on the USB thread only; ob_stats_take copies it and asks for the take fields' reset
+std::atomic<const char*> g_state{""};        // g_st.state's value, swapped whole
+std::atomic<bool> g_reset_req{false};        // main asked: the maxima and peaks start over (in_done does it)
 
 Intf g_if_in, g_if_out;
 UInt8 g_pipe_in, g_pipe_out;
@@ -59,7 +61,8 @@ ObStall g_stall;                  // the published capture
 std::atomic<bool> g_stall_ready{false};
 uint32_t g_stalls_seen;
 
-void set_state(const char* s) { snprintf(g_st.state, sizeof g_st.state, "%s", s); }
+void set_state(const char* s) { g_state.store(s, std::memory_order_release); }
+bool state_has(const char* w) { return strstr(g_state.load(std::memory_order_acquire), w) != nullptr; }
 
 void put_be32(uint8_t* b, int32_t v) {
   uint32_t u = (uint32_t)v;
@@ -137,6 +140,10 @@ void in_done(void* refcon, IOReturn r, void* arg0) {
   int64_t t_cb = now_us();
   int i = (int)(intptr_t)refcon;
   g_in_live--;
+  if (g_reset_req.exchange(false, std::memory_order_acq_rel)) {   // ob_stats_take's reset, done by the only writer
+    g_st.max_gap_us = g_st.cb_max_us = g_st.write_max_us = g_st.read_max_us = 0;
+    memset(g_st.in_peak, 0, sizeof g_st.in_peak);
+  }
   if (r == kIOReturnAborted || !g_run || g_lost) return;
   if (r == kIOReturnNoDevice || r == kIOReturnNotResponding || r == kIOReturnNotAttached) {
     g_lost = true;
@@ -290,7 +297,7 @@ void* ob_thread(void*) {
   request_rt_block(g_st.rt, sizeof g_st.rt);
   CFRunLoopRef rl = CFRunLoopGetCurrent();
   while (g_run) {
-    if (!g_st.streaming && !strstr(g_st.state, "busy") && !strstr(g_st.state, "went away"))   // those stay until it changes
+    if (!g_st.streaming && !state_has("busy") && !state_has("went away"))   // those stay until it changes
       set_state("waiting for an Analog Rytm MKII in OVERBRIDGE mode");
     if (!stream_once(rl))
       for (int k = 0; k < 10 && g_run; ++k) usleep(100000);   // look again in a second
@@ -303,6 +310,7 @@ void* ob_thread(void*) {
 bool ob_start(int in_reads) {
   g_reads = in_reads < 1 ? 1 : in_reads > kMaxReads ? kMaxReads : in_reads;
   g_st = {};
+  g_reset_req = false;
   set_state("starting");
   g_run = true;
   return pthread_create(&g_thread, nullptr, ob_thread, nullptr) == 0;
@@ -328,8 +336,8 @@ mach_port_t ob_thread_port() { return g_run ? pthread_mach_thread_np(g_thread) :
 
 ObStats ob_stats_take() {
   ObStats s = g_st;
-  g_st.max_gap_us = g_st.cb_max_us = g_st.write_max_us = g_st.read_max_us = 0;
-  memset(g_st.in_peak, 0, sizeof g_st.in_peak);
+  s.state = g_state.load(std::memory_order_acquire);
+  g_reset_req.store(true, std::memory_order_release);
   return s;
 }
 

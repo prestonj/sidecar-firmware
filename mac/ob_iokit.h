@@ -17,8 +17,8 @@ struct ObStats {
   uint32_t read_max_us;     // the longest ReadPipeAsync call (queuing an IN read again) since the last take
   float in_peak[12];        // the Rytm's 12 channels to the host, the largest |sample| since the last take (0..1)
   bool streaming;
-  char state[160];          // waiting / streaming / why it stopped
-  char rt[96];
+  const char* state;        // waiting / streaming / why it stopped (a string literal: swapped whole, never torn)
+  char rt[96];              // written once, before the first take
 };
 
 // A step of the Rytm's block counter other than +7 (a gap forward, a late block back), for main to print. The first
@@ -49,6 +49,8 @@ mach_port_t ob_thread_port();   // the USB thread, for main's real-time check (M
 
 bool ob_start(int in_reads);   // the thread; false if it could not be created
 void ob_stop();                // aborts the pipes, closes the interfaces, joins
+// A copy of the counters (each read whole, so a figure can be a completion old). The "since the last take" maxima and
+// peaks are reset by the USB thread itself at its next completion: it stays their only writer.
 ObStats ob_stats_take();
 
 }  // namespace mac
