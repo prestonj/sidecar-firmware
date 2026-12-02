@@ -217,3 +217,13 @@ so the track's 0..120 covers only the cut. The Pi's touchscreen has a larger wav
 Idea: a zoomed view on the SRC page (or finer STRT / END / LOOP steps) so start, end and loop can be set where they
 play. Probably a feasibility question: the values are the Rytm's sample words (0..120), and the page is the Rytm's
 screen. Left for the maintainer.
+
+## 10. Noted, not followed up: a WAVETABLE voice that kept playing
+
+Seen once, 2026-12-01, while comparing two `sidecar-mac` builds on the Rytm: a WAVETABLE voice kept sounding. The
+double stop did not stop it; changing the track's machine did **[measured]**. The likely trigger: a pattern switch
+while it played (the user's recollection, not confirmed): a new pattern can change the track's sound under a sounding
+note, so the old note's NOTE_OFF (0x11) may never come. The stuck-note lines (`midi: the Rytm has held ...`, `... mono steal ...`) were filtered out of that run's output, so it is
+not known whether the Rytm never sent the note-off (as in 1) or the core kept the note. If it came from the CHRO pads,
+2 explains why the double stop missed it. Next time: run with
+`--verbose 2>&1 | grep -E "warning|held|mono steal|CC 12[03]"` and note what was played.
