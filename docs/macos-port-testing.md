@@ -218,12 +218,60 @@ Idea: a zoomed view on the SRC page (or finer STRT / END / LOOP steps) so start,
 play. Probably a feasibility question: the values are the Rytm's sample words (0..120), and the page is the Rytm's
 screen. Left for the maintainer.
 
-## 10. Noted, not followed up: a WAVETABLE voice that kept playing
+## 10. Draft report: a WAVETABLE note held for good after a pattern switch, and the double stop cannot end it
 
-Seen once, 2026-12-01, while comparing two `sidecar-mac` builds on the Rytm: a WAVETABLE voice kept sounding. The
-double stop did not stop it; changing the track's machine did **[measured]**. The likely trigger: a pattern switch
-while it played (the user's recollection, not confirmed): a new pattern can change the track's sound under a sounding
-note, so the old note's NOTE_OFF (0x11) may never come. The stuck-note lines (`midi: the Rytm has held ...`, `... mono steal ...`) were filtered out of that run's output, so it is
-not known whether the Rytm never sent the note-off (as in 1) or the core kept the note. If it came from the CHRO pads,
-2 explains why the double stop missed it. Next time: run with
-`--verbose 2>&1 | grep -E "warning|held|mono steal|CC 12[03]"` and note what was played.
+**For:** two parts, one issue each. (a) trigcondition/sidecar-mods: the Rytm sends no NOTE_OFF (0x11) for a trig that
+sounds across a pattern switch to another kit **[inferred]**. (b) trigcondition/sidecar-firmware (the core, the Pi's
+`cores.cpp`): with the mods on, the double stop's CC 120 does not silence the Sidecar's voices, so nothing ends such a
+note but a machine change **[read: the code]**. The Pi behaves the same: the Mac runs these files unchanged.
+
+### Summary
+
+Switching between two patterns on different kits, with a WAVETABLE track sounding, left the WAVETABLE note playing
+for good (twice, 2026-12-01). The Rytm's sequencer stopped, the sound went on. The double stop did not stop it;
+changing the track's machine did.
+
+### Environment
+
+- Analog Rytm MKII, OS 1.74, Rytm firmware: `<fill in: the build flashed>`
+- Sidecar 0.5.2 engine (`f098384`) as the macOS port (`mac/sidecar-mac`); not yet tried with a Pi
+- Two patterns on kits 1 and 2; track 8 (voice 7) plays WAVETABLE (a preset with sustain, P11 SUS)
+
+### Evidence
+
+`sidecar-mac --verbose`, the core's own lines **[measured]**:
+
+```
+[core] ins: 4 lines from /.rytm/ins/@017/k002.txt        <- 12 s: the switch to the kit 2 pattern
+  ... trig count steady at 44 for 4 s ...
+[core] trig voice 7 WAVETABLE VOCAL note 74 (1 now, peak 3)   <- 16 s: voice 7's trig ...
+[core] ins: 2 lines from /.rytm/ins/@017/k001.txt        <- ... in the same instant as the switch back to kit 1
+  ... 21 s on: trigs steady at 69 (stopped), the Rytm's MAIN still at -25 to -30 dBFS: the held note
+```
+
+Voice 7's trig at 16 s is its last: no later trig and, from the sound, no NOTE_OFF. The Mac port does not log 0x11,
+so the missing NOTE_OFF is inferred from the note sounding on.
+
+### Why nothing ends it (the code)
+
+- WAVETABLE holds a note at P11 SUS until `wt::note_off`, which the core calls on the Rytm's 0x11
+  (`host_link.cpp` `cmd == 0x11` -> `voice_note_off`).
+- CC 120 reaches `voice_silence` only through the note adapter (`core/notes.cpp`), which runs only for a stock Rytm:
+  `pi/engine/cores.cpp` `OnChannel` passes a modded Rytm's CC 120 to the send FX alone (`sendfx_pi::AllSoundOff`).
+  `voice_silence` (every machine's notes, `nm::silence_all`) is otherwise called only by `link_reset`.
+- So with the mods on, the double stop clears the send FX's tails (as documented: "Double stop fades the Sidecar's
+  effect tails") but not a voice's held notes.
+
+### Expected
+
+(a) A trig's gate closes with a NOTE_OFF even when a pattern or kit switch comes before its LEN ends. (b) The double
+stop silences every Sidecar voice, as it does for a stock Rytm, so a lost NOTE_OFF can always be recovered.
+
+### Suggested fix (b)
+
+In `OnChannel` (or in the core, so every host gets it), on the first CC 120 of a double stop from a modded Rytm, call
+`voice_silence` for each voice, as `link_reset` does. Related: finding 2 (the pads' auto channel is skipped).
+
+### Next time
+
+Log the Rytm's 0x11 per voice to confirm (a) directly; not added to the Mac port (tooling not asked for).
