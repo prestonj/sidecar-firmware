@@ -94,7 +94,7 @@ below, in its order and in short, with the Mac's status.
 | The Rytm's own parameters on the XY pad; MIDI learn | check |
 | MORPH: scenes A / B, the fader, PAGE + T15 / T16 scene edit | Rytm: the page opens. check: a morph heard |
 | SIDECHAIN: PUMP, DUCK | Rytm: DUCK (finding 6). check: PUMP |
-| WAVETABLE v2; MAKE WT in SAMPLE EDIT | check |
+| WAVETABLE v2; MAKE WT in SAMPLE EDIT | Rytm: TBL B, POS B, MIX; MAKE WT (push knob B on SRC) makes a table the track plays |
 | MIDI page LEARN FADER / SCENE A / SCENE B | check |
 | CHORD REC | check |
 | SD card image, update from the web page; touchscreen theme | n/a |
@@ -105,7 +105,7 @@ below, in its order and in short, with the Mac's status.
 |---|---|
 | Poly mode (UP + TRIG), chords, p-locks, step preview; POLY CONFIG | check |
 | Seeded randomness, trig conditions, probability | check |
-| MULTISAMPLE, WAVETABLE, GRANULAR; chords on CHD / INV / SPR / VOI | Rytm: GRANULAR plays a take; MULTISAMPLE loads an `.sfz` into an INSTRUMENTS row (FUNC + YES) and plays it across the keys (the velocity layers hard to judge from the pads). check: WAVETABLE, the chords |
+| MULTISAMPLE, WAVETABLE, GRANULAR; chords on CHD / INV / SPR / VOI | Rytm: GRANULAR plays a take; WAVETABLE; MULTISAMPLE loads an `.sfz` into an INSTRUMENTS row (FUNC + YES) and plays it across the keys (the velocity layers hard to judge from the pads). check: the chords |
 | Pools A..H; FUNC + YES into a row | Rytm |
 | Sample library by fingerprint | Rytm (the browser lists it) |
 | Projects and bundles from the Rytm | check. From a USB stick: delta. From the web page: P3. Touchscreen: n/a |
