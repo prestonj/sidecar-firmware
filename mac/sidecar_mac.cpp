@@ -20,6 +20,7 @@
 
 #include <atomic>
 #include <string>
+#include <vector>
 
 #include "core.h"
 #include "engine_mac.h"
@@ -148,7 +149,7 @@ void print_stall(int64_t t0) {
 int usage(const char* me) {
   fprintf(stderr,
           "usage: %s [--card DIR] [--seconds S] [--fifo FRAMES (96)] [--reads N (16)] [--verbose]\n"
-          "       %s --fake [--seconds S] [--trig AT:LEN:VOICE:NOTE]... [--all-off AT] [--in-burst AT:CH] [--out-wav FILE]\n"
+          "       %s --fake [--seconds S] [--trig AT:LEN:VOICE:NOTE]... [--all-off AT] [--in-burst AT:CH] [--sysex AT:HEX]... [--out-wav FILE]\n"
           "       both: [--cmd CMD]... (the Pi console's send / master FX and rec= / play= commands at start, e.g. sendfx=1:halo)\n"
           "             [--verbose] (a status line a second, every core log line, the stall tables; else warnings only)\n",
           me, me);
@@ -168,6 +169,14 @@ int main(int argc, char** argv) {
   int reads = 16;
   std::string wav;
   double burst_at = -1;   // --in-burst AT:CH (fake only)
+  // --sysex AT:HEX (fake only): bytes "from the Rytm" at AT seconds, into the same queue CoreMIDI fills (midi_bytes_in),
+  // so a test drives the engine through the Rytm's own messages (sim/protocol.py): a report, a trig, a note-off
+  struct TimedMidi {
+    double at;
+    std::vector<uint8_t> bytes;
+    bool sent;
+  };
+  std::vector<TimedMidi> sysex;
   int burst_ch = 2;
   const char* home = getenv("HOME");
   o.card = std::string(home ? home : ".") + "/Library/Application Support/Sidecar/card";
@@ -184,6 +193,19 @@ int main(int argc, char** argv) {
     else if (a == "--out-wav" && (v = next())) wav = v;
     else if (a == "--all-off" && (v = next())) o.all_off = atof(v);
     else if (a == "--cmd" && (v = next())) o.cmds.push_back(v);
+    else if (a == "--sysex" && (v = next())) {
+      TimedMidi m = {};
+      const char* h = strchr(v, ':');
+      if (!h || sscanf(v, "%lf", &m.at) != 1) return usage(argv[0]);
+      for (++h; *h;) {
+        if (*h == ' ') { ++h; continue; }
+        unsigned x;
+        if (sscanf(h, "%2x", &x) != 1 || !isxdigit((unsigned char)h[1])) return usage(argv[0]);
+        m.bytes.push_back((uint8_t)x), h += 2;
+      }
+      if (m.bytes.empty()) return usage(argv[0]);
+      sysex.push_back(m);
+    }
     else if (a == "--in-burst" && (v = next())) {
       if (sscanf(v, "%lf:%d", &burst_at, &burst_ch) != 2 || burst_ch < 0 || burst_ch > 11) return usage(argv[0]);
     }
@@ -195,6 +217,7 @@ int main(int argc, char** argv) {
     } else return usage(argv[0]);
   }
   if (o.fifo_target < 24 || o.fifo_target > 1024) return fprintf(stderr, "--fifo: 24..1024 frames\n"), 2;
+  if (!sysex.empty() && !fake) return fprintf(stderr, "--sysex needs --fake (with a Rytm, its own MIDI comes in)\n"), 2;
   if (!wav.empty() && (!fake || seconds <= 0)) return fprintf(stderr, "--out-wav needs --fake and --seconds\n"), 2;
   for (const char* d : {"", "/Samples", "/.rytm"})
     if (!mkdirs(o.card + d)) return fprintf(stderr, "sidecar-mac: cannot make the card folder %s%s\n", o.card.c_str(), d), 1;
@@ -255,6 +278,8 @@ int main(int argc, char** argv) {
     }
     watch_rt("engine", mac::engine_thread_port(), &g_engine_rt, t0);
     int64_t t = mac::now_us();
+    for (TimedMidi& m : sysex)   // (fake only: main is then the queue's one producer, as CoreMIDI's thread with a Rytm)
+      if (!m.sent && t - t0 >= (int64_t)(m.at * 1e6)) m.sent = mac::midi_bytes_in(m.bytes.data(), (int)m.bytes.size());
     if (seconds > 0 && t - t0 >= (int64_t)(seconds * 1e6)) break;
     if (t < next) continue;
     while (next <= t) next += 1000000;

@@ -95,7 +95,7 @@ the stalls were neither fewer nor shorter. The 16-read queue is what absorbs the
 
 ### Tooling: Mac only, no effect on the sound
 
-`--fake` (a stand-in for the Rytm's clock) with `--trig`, `--in-burst` and `--out-wav`; `--cmd` (a subset of the Pi
+`--fake` (a stand-in for the Rytm's clock) with `--trig`, `--in-burst`, `--sysex` (the Rytm's own messages at set times, through the queue CoreMIDI fills) and `--out-wav`; `--cmd` (a subset of the Pi
 console: the send and master FX commands, and `rec=` / `play=` on the card thread); the quiet default output and `--verbose`; the stall flight recorder, the
 IOKit call timings and the real-time check; the raw note and CC tracking; the send FX watch; the single-copy lock.
 They observe and report, and change nothing the engine does.

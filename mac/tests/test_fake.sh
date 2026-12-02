@@ -1,7 +1,7 @@
 #!/bin/bash
 # mac/tests/test_fake.sh - sidecar-mac against its fake Rytm (no hardware): two trigs on two voices, then checks that
 # each played on its own Overbridge channel at its time, that the main pair stayed silent (TRACKS mode), and that the
-# FIFO never ran dry. Ends with "MAC FAKE TEST PASS". Run by: make -C mac test
+# FIFO never ran dry; then the send FX, the recorder, and a trig sent as the Rytm's own SysEx. Ends with "MAC FAKE TEST PASS". Run by: make -C mac test
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -89,4 +89,31 @@ checks = [
 for name, ok in checks: print(("ok   " if ok else "FAIL ") + name)
 sys.exit(0 if all(ok for _, ok in checks) else 1)
 EOF2
+# The Rytm's own messages (sim/protocol.py), through the same byte queue CoreMIDI fills and the Pi's MIDI parser: a
+# 0x04 TRIG+PARAMS on voice 0 (voice byte 0x00: PLAITS, note 60, velocity 100, P1..P16 at 64) at 0.5 s, its 0x11
+# NOTE_OFF at 1.5 s. Voice 0 must sound on channel 4 after the trig only, and decay after the note-off (PLAITS's own
+# envelope: not to zero).
+p16=$(printf '40 %.0s' {1..16})
+./sidecar-mac --fake --card "$tmp/sxcard" --seconds 3 --sysex "0.5:F0 7D 52 54 04 00 3C 64 ${p16}F7" \
+  --sysex "1.5:F0 7D 52 54 11 00 F7" --out-wav "$tmp/sx.wav" > "$tmp/sxlog" 2>&1
+grep -q "stopped after .*, 0 underruns, 2 SysEx in (0 dropped)" "$tmp/sxlog" || { echo "FAIL: SysEx run: underruns, or the 2 messages not parsed"; tail -5 "$tmp/sxlog"; exit 1; }
+python3 -I - "$tmp/sx.wav" <<'EOF3'
+import array, math, struct, sys
+d = open(sys.argv[1], "rb").read()
+ch, rate = struct.unpack("<H", d[22:24])[0], struct.unpack("<I", d[24:28])[0]
+a = array.array("i"); a.frombytes(d[44:])
+n = len(a) // ch
+def peak(c, t0, t1):
+    s, e = int(t0 * rate), min(int(t1 * rate), n)
+    return max((abs(a[i * ch + c]) for i in range(s, e)), default=0) / 2**31
+def db(p): return 20 * math.log10(p) if p > 0 else -999
+checks = [
+    ("SysEx: silence before the 0x04 trig", max(peak(c, 0, 0.45) for c in range(ch)) == 0),
+    ("SysEx: the 0x04 trig plays PLAITS on voice 0 (channel 4)", db(peak(4, 0.55, 1.4)) > -40),
+    ("SysEx: no other voice channel sounds", max(peak(c, 0, n / rate) for c in range(5, 12)) == 0),
+    ("SysEx: it decays after the 0x11 note-off (60 dB down by 2.5 s)", db(peak(4, 2.5, 3.0)) < db(peak(4, 0.55, 1.4)) - 60),
+]
+for name, ok in checks: print(("ok   " if ok else "FAIL ") + name)
+sys.exit(0 if all(ok for _, ok in checks) else 1)
+EOF3
 echo "MAC FAKE TEST PASS"
