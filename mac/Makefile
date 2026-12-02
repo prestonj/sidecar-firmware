@@ -1,7 +1,8 @@
 # mac/Makefile - the macOS port (docs/macos-port.md).
-#   make -C mac              the Phase 0 probes and sidecar-mac
-#   make -C mac sidecar-mac  the engine; needs the engines first: make -C core engines (the core is compiled here)
-# ob_probe needs libusb (brew install libusb); everything else needs only the SDK.
+#   make -C mac              sidecar-mac, the engine; needs the engines first: make -C core engines (the core is compiled here)
+#   make -C mac test         the fake-Rytm self-test (no hardware)
+#   make -C mac probes       the Phase 0 Overbridge probes; ob_probe needs libusb (brew install libusb)
+# sidecar-mac needs only the SDK.
 CC ?= cc
 CXX ?= c++
 LIBUSB_CFLAGS ?= $(shell pkg-config --cflags libusb-1.0 2>/dev/null || echo -I$$(brew --prefix libusb)/include/libusb-1.0)
@@ -30,10 +31,13 @@ CXXFLAGS_MAC := -std=c++17 -O2 -g -Wall -Wextra -Wno-unused-parameter -ffp-contr
 MAC_SRC := sidecar_mac.cpp engine_mac.cpp ob_iokit.cpp midi_coremidi.cpp fake_rytm.cpp ../pi/engine/output.cpp ../pi/engine/midi_in.cpp ../pi/engine/sendfx_pi.cpp ../pi/engine/masterfx_pi.cpp ../pi/engine/spectrum_pi.cpp \
            rec_mac.cpp ../pi/engine/recorder.cpp ../pi/engine/rec_play.cpp ../pi/engine/rec_pi.cpp ../pi/engine/stor_vol.cpp build/pi/lib_pi.cpp build/pi/bundle_pi.cpp \
            shim/shim_mac.cpp shim/ff_posix.cpp shim/dir_posix.cpp
-MAC_H   := $(wildcard *.h) $(wildcard shim/*.h shim/*/*.h shim/*/*/*.h) ../pi/engine/output.h ../pi/engine/midi_in.h \
-           ../pi/engine/recorder.h ../pi/engine/rec_play.h ../pi/engine/rec_pi.h
+# One object a source, with its header dependencies (-MMD): a changed header anywhere (pi/engine's, the core's, mac's)
+# rebuilds what includes it, so an upstream merge never leaves a stale sidecar-mac.
+MAC_OBJ_DIR := build/mac
+MAC_OBJS    := $(addprefix $(MAC_OBJ_DIR)/,$(patsubst %.cpp,%.o,$(subst ../,_up/,$(MAC_SRC))))
 
-all: ob_probe ob_probe_iokit sidecar-mac
+all: sidecar-mac
+probes: ob_probe ob_probe_iokit
 
 ob_probe: ob_probe.c ob_common.h
 	$(CC) $(CFLAGS) $(LIBUSB_CFLAGS) -o $@ $< $(LIBUSB_LIBS) $(FRAMEWORKS)
@@ -41,8 +45,16 @@ ob_probe: ob_probe.c ob_common.h
 ob_probe_iokit: ob_probe_iokit.c ob_common.h
 	$(CC) $(CFLAGS) -o $@ $< -framework IOKit $(FRAMEWORKS)
 
-sidecar-mac: $(MAC_SRC) $(MAC_H) $(CORE_OBJS) $(CORE)/build/libengines.a
-	$(CXX) $(CXXFLAGS_MAC) -o $@ $(MAC_SRC) $(CORE_OBJS) $(CORE)/build/libengines.a -framework IOKit $(FRAMEWORKS)
+sidecar-mac: $(MAC_OBJS) $(CORE_OBJS) $(CORE)/build/libengines.a
+	$(CXX) $(CXXFLAGS_MAC) -o $@ $(MAC_OBJS) $(CORE_OBJS) $(CORE)/build/libengines.a -framework IOKit $(FRAMEWORKS)
+
+$(MAC_OBJ_DIR)/_up/%.o: ../%.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS_MAC) -MMD -MP -c -o $@ $<
+$(MAC_OBJ_DIR)/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS_MAC) -MMD -MP -c -o $@ $<
+-include $(MAC_OBJS:.o=.d)
 
 # Pi files compiled with the core (hosted): byte copies in build/pi, so their #include "core_port.h" finds the core's
 # Mac port (core/host) through the include path, as on the Pi it finds pi/engine's (pi/engine/tests/Makefile does the same)
@@ -67,7 +79,7 @@ clean:
 	rm -rf build
 	rm -rf *.dSYM
 
-.PHONY: all clean
+.PHONY: all probes clean
 
 # The fake-Rytm self-test (no hardware): mac/tests/test_fake.sh
 test: sidecar-mac
