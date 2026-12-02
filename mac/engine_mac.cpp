@@ -419,6 +419,16 @@ bool engine_start(const EngineOpts& o, const MidiOut& out) {
   g_out.SetMode(Output::kTracks);       // the Pi's default (out=tracks): each voice on its track's channel
   g_out.SetFifoTarget(o.fifo_target);
   livein::set_fifo((int)o.fifo_target);   // LIVE IN's latency estimate, as the Pi's kernel sets it (bridge::livein_fifo)
+  // The card thread before the engine thread: once the card queue has its worker, the engine thread's card requests
+  // (a stream's refill, a save) are posted to it. Started after, the engine thread's first passes would read and write
+  // files itself, on a real-time thread. Its --cmd rec= / play= lines are its own (rec_mac.h).
+  std::vector<std::string> rc;
+  for (const std::string& c : o.cmds)
+    if (is_rec_command(c)) rc.push_back(c);
+  if (!rec_start(rc)) {
+    fprintf(stderr, "sidecar-mac: no card thread (the recorder)\n");
+    return false;
+  }
   g_run = true;
   pthread_attr_t a;
   pthread_attr_init(&a);

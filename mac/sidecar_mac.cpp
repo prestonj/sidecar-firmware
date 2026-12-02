@@ -234,13 +234,7 @@ int main(int argc, char** argv) {
   setenv("CORE_MSAMP_RAM_MB", "512", 0);
   setenv("CORE_POOL_RAM_MB", "1024", 0);
   o.log_sink = log_sink;
-  if (!mac::engine_start(o, out)) return 1;
-  {
-    std::vector<std::string> rc;   // --cmd rec= / play=: the card thread's (rec_mac.h)
-    for (const std::string& c : o.cmds)
-      if (mac::is_rec_command(c)) rc.push_back(c);
-    if (!mac::rec_start(rc)) return fprintf(stderr, "sidecar-mac: no card thread (the recorder)\n"), 1;
-  }
+  if (!mac::engine_start(o, out)) return 1;   // (the card thread first, then the engine thread)
   if (fake ? !mac::fake_start(wav, seconds, burst_at, burst_ch) : !mac::ob_start(reads)) return fprintf(stderr, "sidecar-mac: no transport thread\n"), 1;
 
   int64_t t0 = mac::now_us(), next = t0 + 1000000;

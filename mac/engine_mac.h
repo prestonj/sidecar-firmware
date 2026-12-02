@@ -42,7 +42,7 @@ struct MidiOut {
   void (*link)(bool* up, uint32_t* gone, uint32_t* drops) = nullptr;   // the Rytm's MIDI link (null: none, --fake)
 };
 
-bool engine_start(const EngineOpts& o, const MidiOut& out);   // hooks, engine_begin, the Rytm's profile, the thread
+bool engine_start(const EngineOpts& o, const MidiOut& out);   // hooks, engine_begin, the Rytm's profile, the card thread, the engine thread
 void engine_stop();                                           // joins the thread, then lets the saves settle
 bool engine_restart_wanted();                                 // the core asked for a restart (another state folder)
 mach_port_t engine_thread_port();                             // for main's real-time check (MACH_PORT_NULL: not running)
