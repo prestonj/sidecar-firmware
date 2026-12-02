@@ -4,10 +4,9 @@ What hardware testing of the Mac port (`mac/sidecar-mac`, docs/macos-port.md) tu
 belongs to Sidecar upstream (and which repository) or to the Mac port, with the evidence. Claims are tagged
 **[measured]** (seen in a log on hardware) or **[inferred]**.
 
-Setup for every item below: an Analog Rytm MKII on OS 1.74 with the Sidecar mods flashed, connected straight to an Apple
-Silicon MacBook Pro over USB (USB CONFIG = OVERBRIDGE, Elektron's Overbridge Engine not running). `sidecar-mac` built on
-top of `f098384` (Sidecar 0.5.2), before the port was rebased onto `dev`. Before filing upstream, fill in the Rytm
-firmware build actually flashed (the Rytm's SYSTEM page or the patcher's build name, for example `rel0-5-2-os1.74`).
+Setup for every item below: an Analog Rytm MKII on OS 1.74 with the Sidecar mods flashed (build `rel0-5-2-os1.74`),
+connected straight to an Apple Silicon MacBook Pro over USB (USB CONFIG = OVERBRIDGE, Elektron's Overbridge Engine not
+running). `sidecar-mac` built on top of `f098384` (Sidecar 0.5.2), before the port was rebased onto `dev`.
 
 | # | Finding | Where it belongs | Status |
 |---|---|---|---|
@@ -33,7 +32,7 @@ to it. Restarting the Sidecar does not clear it, and neither does the double sto
 
 ### Environment
 
-- Analog Rytm MKII, OS 1.74, Rytm firmware: `<fill in: the build flashed, e.g. 0.5.2 / rel0-5-2-os1.74>`
+- Analog Rytm MKII, OS 1.74, Rytm firmware: `rel0-5-2-os1.74`
 - Sidecar 0.5.2 engine (`f098384`), run as the macOS port (`mac/sidecar-mac`). Not yet tried with a Pi.
 - Track 1 (voice 0) on PLAITS (engine 13), pads in CHRO mode, the sequencer stopped.
 
@@ -161,7 +160,7 @@ which recovers from this but does not fix the missing NOTE_OFF.)
 
 ### Environment
 
-- Analog Rytm MKII, OS 1.74, Rytm firmware: `<fill in: the build flashed>`
+- Analog Rytm MKII, OS 1.74, Rytm firmware: `rel0-5-2-os1.74`
 - Sidecar 0.5.2 engine (`f098384`) as the macOS port (`mac/sidecar-mac`); not yet tried with a Pi
 - Two patterns on kits 1 and 2; track 8 (voice 7) plays WAVETABLE (a preset with sustain, P11 SUS)
 
