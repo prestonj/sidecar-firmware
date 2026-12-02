@@ -28,6 +28,7 @@ std::atomic<unsigned> g_ui_secs{0};
 // Set by the card thread itself as it starts: pthread_create may store g_thread only after the new thread has run (and
 // logged), so comparing with g_thread could send its first lines to the engine thread's log ring.
 thread_local bool t_card_thread = false;
+std::atomic<bool> g_end_take{false};   // rec_end_take's request, taken by the card thread
 
 
 void* run(void*) {
@@ -35,6 +36,7 @@ void* run(void*) {
   t_card_thread = true;
   for (const std::string& c : g_cmds) rec_pi::Command(c.c_str());
   while (g_run.load(std::memory_order_relaxed)) {   // kernel.cpp's core-0 loop, its card steps in its order
+    if (g_end_take.exchange(false)) g_Rec.stop();   // the power-off's (kernel.cpp StopAndPowerOff): on the recorder's thread
     int k = bridge::card_service(8);   // the streams' card requests first
     rec_pi::Poll();            // the recorder's ring to the card: one 64 KB piece at most a call (recorder.h)
     {
@@ -84,6 +86,8 @@ void rec_stop() {
   while (bridge::card_service(64)) {        // any still queued: done before the program ends
   }
 }
+
+void rec_end_take() { g_end_take = true; }
 
 int rec_ui_state(unsigned* secs) {
   *secs = g_ui_secs;

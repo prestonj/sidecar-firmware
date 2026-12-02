@@ -263,6 +263,12 @@ void* engine_thread(void*) {
 
 }  // namespace
 
+// The power-off's fade (CObUsb::FadeOut): set by transport_fade_out, then the USB thread's own count
+std::atomic<bool> g_fading{false};
+constexpr int kFadeFrames = 960;   // 20 ms (ob_usb.h FadeFrames)
+int g_fade_left = kFadeFrames;
+void transport_fade_out() { g_fading.store(true, std::memory_order_release); }
+
 // ---- the transport's side (see engine_mac.h): what pi/engine/ob_usb.cpp does on core 0, in its order
 void transport_stream_start() {
   g_out.Reset();          // the FIFO's consumer side: a new stream fades in again
@@ -287,6 +293,12 @@ void transport_out(int32_t (*f)[12], unsigned n) {
   g_Rec.set_stereo_voices(st);
   if (g_Rec.wants_side()) g_Rec.out_block(v, fx, n, lr, pairs);   // the voices as rendered, the FX, the pairs
   if (bridge::samp_wants_voices()) bridge::samp_voices(v, (int)n, lr, fx);   // the sampler's Sidecar voice (fx: its FX, CHOP)
+  if (g_fading.load(std::memory_order_acquire))   // the power-off's fade, after the copies (ob_usb.cpp: the same place)
+    for (unsigned i = 0; i < n; ++i) {
+      float g = (float)g_fade_left / kFadeFrames;
+      if (g_fade_left) --g_fade_left;
+      for (int c = 0; c < 12; ++c) f[i][c] = (int32_t)(f[i][c] * g);
+    }
 }
 
 // The IN consumers in ob_usb.cpp's order, each fed only while it wants the audio, as there

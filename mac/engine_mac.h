@@ -78,5 +78,8 @@ void transport_out(int32_t (*f)[12], unsigned n);
 // each only while it wants audio: the recorder, the sampler, the scope, GRANULAR, LIVE IN, the sidechain, stereo=measure,
 // the latency click, the send FX's stems, SRC MIX.
 void transport_in(const int32_t (*f)[12], unsigned n);
+// Any thread: fade every OUT channel to silence over 20 ms from the next block on, as the Pi 5's power-off does
+// (CObUsb::FadeOut, FadeFrames 960), so stopping the stream after it makes no click on the Rytm.
+void transport_fade_out();
 
 }  // namespace mac

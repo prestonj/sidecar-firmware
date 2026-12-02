@@ -15,6 +15,7 @@ void rec_init(const std::string& card, void (*log_sink)(const char* line, int n)
 // the card thread: the rec= / play= commands first (--cmd, in order), then rec_pi::Poll about every millisecond
 bool rec_start(const std::vector<std::string>& cmds);
 void rec_stop();
+void rec_end_take();   // any thread: a take in progress ends (g_Rec.stop on the card thread, as core 0 does at a power-off)
 bool on_rec_thread();   // the caller is the card thread (its log lines go to their own ring)
 int rec_ui_state(unsigned* secs);   // rec_pi::UiState as the card thread last read it (0 idle, 1 armed, 2 recording), -1 none
 bool is_rec_command(const std::string& c);   // "rec", "rec=...", "play", "play=..."

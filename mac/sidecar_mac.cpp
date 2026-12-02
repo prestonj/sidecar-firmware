@@ -29,6 +29,8 @@
 #include "midi_coremidi.h"
 #include "ob_iokit.h"
 #include "rt.h"
+#include "bridge.h"   // pi/engine: going_down, save_flush, save_settled (the core 0 side of a power-off)
+#include "pwrbtn.h"   // pi/engine: the power-off's drain (portable)
 #include "spsc.h"
 
 namespace {
@@ -347,11 +349,40 @@ int main(int argc, char** argv) {
     }
   }
 
+  // Going down as the Pi does. A restart for another state folder is its planned reboot (kernel.cpp StopAndReboot):
+  // the Rytm told (bridge::going_down: FILL's key claim dropped, sent by the engine's next tick), then the stream
+  // stopped. A quit is the Pi 5's power-off (StopAndPowerOff): the audio faded out, a take ended, the Rytm told, the
+  // stream stopped, then the card's work drained (the take's files closed, the edits saved; 3 s at most) while the
+  // engine and card threads still run, as cores 3 and 0 do there.
   bool restart = mac::engine_restart_wanted();
-  if (fake) mac::fake_stop();
-  else mac::ob_stop();
+  auto stop_transport = [&] { if (fake) mac::fake_stop(); else mac::ob_stop(); };
+  if (restart) {
+    bridge::going_down();
+    usleep(20000);
+    stop_transport();
+  } else {
+    mac::transport_fade_out();
+    usleep(30000);   // the 20 ms fade out to the Rytm: no click
+    mac::rec_end_take();
+    bridge::going_down();
+    usleep(20000);
+    stop_transport();
+    bridge::save_flush(true);
+    unsigned t_drain = (unsigned)mac::now_us();
+    pwrbtn::Drain drain(t_drain);
+    unsigned secs, now;
+    do {
+      usleep(1000);
+      now = (unsigned)mac::now_us();
+    } while (!drain.Done(mac::rec_ui_state(&secs) == 0 && bridge::save_settled(), now));
+    if (drain.TimedOut(now))
+      printf("sidecar-mac: warning: the card's work did not finish in %u s (recorder %s, saves %s): stopped anyway\n",
+             pwrbtn::kDrainCapUs / 1000000, mac::rec_ui_state(&secs) == 0 ? "done" : "busy", bridge::save_settled() ? "done" : "pending");
+    else if (g_verbose)
+      printf("sidecar-mac: the card's work done in %u ms\n", (now - t_drain) / 1000);
+  }
   mac::engine_stop();
-  mac::rec_stop();   // (a take still recording stays as it is: the next start's boot scan repairs it, as after a Pi's power cut)
+  mac::rec_stop();
   log_drain();
   if (g_log_dropped) printf("sidecar-mac: %u log lines dropped (the log ring was full)\n", (unsigned)g_log_dropped);
   mac::EngineStats e = mac::engine_stats_take();

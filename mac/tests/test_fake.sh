@@ -64,15 +64,25 @@ checks = [
 for name, ok in checks: print(("ok   " if ok else "FAIL ") + name)
 sys.exit(0 if all(ok for _, ok in checks) else 1)
 EOF
-# The recorder (Phase 2, pi/engine/recorder.cpp through rec_pi.cpp): the BD stem and voice 1 for 8 s (long enough
-# for the first 768 KB chunk of each file to reach the card), a hit on the BD stem at 0.5 s and a trig on voice 1 at
-# 1.0 s. The run stops mid-take, so the next start must repair the files (the boot scan, as after a Pi's power cut);
-# then both files hold their sound at its time, the same length (sample-aligned).
-./sidecar-mac --fake --card "$tmp/card" --seconds 8 --cmd rec=ch:bd,voice1 --cmd rec=name:t --cmd rec=start \
+# The recorder (Phase 2, pi/engine/recorder.cpp through rec_pi.cpp): the BD stem and voice 1 for 8 s, a hit on the
+# BD stem at 0.5 s and a trig on voice 1 at 1.0 s. The run quits mid-take: as the Pi 5's power-off, the take ends and
+# its files are closed before the program stops, so the next start finds nothing to repair; both files hold their
+# sound at its time, the same length (sample-aligned), the whole 8 s.
+./sidecar-mac --fake --verbose --card "$tmp/card" --seconds 8 --cmd rec=ch:bd,voice1 --cmd rec=name:t --cmd rec=start \
   --in-burst 0.5:2 --trig 1:0.5:0:60 > "$tmp/reclog" 2>&1
 grep -q "stopped after .*, 0 underruns" "$tmp/reclog" || { echo "FAIL: recorder run: underruns or no clean stop"; tail -5 "$tmp/reclog"; exit 1; }
+grep -q "t_take-001 stopped" "$tmp/reclog" || { echo "FAIL: the quit did not end the take"; grep "rec:" "$tmp/reclog" | tail -3; exit 1; }
+grep -q "the card's work done" "$tmp/reclog" || { echo "FAIL: the quit's drain did not finish"; tail -3 "$tmp/reclog"; exit 1; }
 ./sidecar-mac --fake --verbose --card "$tmp/card" --seconds 0.5 > "$tmp/reclog2" 2>&1
-grep -q "t_take-001: recovered" "$tmp/reclog2" || { echo "FAIL: the cut take was not repaired at the next start"; grep "rec:" "$tmp/reclog2"; exit 1; }
+grep -q "boot scan of /Recordings: 0 fixed" "$tmp/reclog2" || { echo "FAIL: the quit left a take to repair"; grep "rec:" "$tmp/reclog2"; exit 1; }
+# A power cut (kill -9 mid-take: nothing ends the take): the next start repairs it, as after a Pi's power cut.
+./sidecar-mac --fake --card "$tmp/cutcard" --cmd rec=ch:bd --cmd rec=name:c --cmd rec=start --in-burst 0.5:2 \
+  > "$tmp/cutlog" 2>&1 &
+cut_pid=$!
+sleep 8
+kill -KILL "$cut_pid"; wait "$cut_pid" 2>/dev/null || true
+./sidecar-mac --fake --verbose --card "$tmp/cutcard" --seconds 0.5 > "$tmp/cutlog2" 2>&1
+grep -q "c_take-001: recovered" "$tmp/cutlog2" || { echo "FAIL: the cut take was not repaired at the next start"; grep "rec:" "$tmp/cutlog2"; exit 1; }
 python3 -I - "$tmp/card/Recordings/t_take-001/03_BD.wav" "$tmp/card/Recordings/t_take-001/13_VOICE1.wav" <<'EOF2'
 import struct, sys
 def load(p):
@@ -82,7 +92,7 @@ def load(p):
 def onset(x): return next((i / 48000 for i, v in enumerate(x) if abs(v) > 8388), None)   # -60 dBFS
 bd, v1 = load(sys.argv[1]), load(sys.argv[2])
 checks = [
-    ("recorder: both files the same length, over 5 s", len(bd) == len(v1) and len(bd) > 5 * 48000),
+    ("recorder: both files the same length, the whole 8 s", len(bd) == len(v1) and len(bd) > 7.9 * 48000),
     ("recorder: the BD stem's hit at 0.5 s", onset(bd) is not None and abs(onset(bd) - 0.5) < 0.01),
     ("recorder: voice 1's trig at 1.0 s", onset(v1) is not None and abs(onset(v1) - 1.0) < 0.01),
 ]
