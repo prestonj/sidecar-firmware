@@ -105,7 +105,7 @@ below, in its order and in short, with the Mac's status.
 |---|---|
 | Poly mode (UP + TRIG), chords, p-locks, step preview; POLY CONFIG | check |
 | Seeded randomness, trig conditions, probability | check |
-| MULTISAMPLE, WAVETABLE, GRANULAR; chords on CHD / INV / SPR / VOI | Rytm: GRANULAR plays a take. check: the others |
+| MULTISAMPLE, WAVETABLE, GRANULAR; chords on CHD / INV / SPR / VOI | Rytm: GRANULAR plays a take; MULTISAMPLE loads an `.sfz` into an INSTRUMENTS row (FUNC + YES) and plays it across the keys (the velocity layers hard to judge from the pads). check: WAVETABLE, the chords |
 | Pools A..H; FUNC + YES into a row | Rytm |
 | Sample library by fingerprint | Rytm (the browser lists it) |
 | Projects and bundles from the Rytm | check. From a USB stick: delta. From the web page: P3. Touchscreen: n/a |
