@@ -42,7 +42,7 @@ below, in its order and in short, with the Mac's status.
 | Playback on REC | check |
 | REC trig keys pick the recorded channels | check |
 | Machine pages on SRC; the SRC view after a USB replug | Rytm: SRC pages. check: after a replug |
-| DSP SAMPLE waveform page; FM algorithm, JUNO envelope, GRAIN cloud graphics | check |
+| DSP SAMPLE waveform page; FM algorithm, JUNO envelope, GRAIN cloud graphics | Rytm: FM algorithm. check: the others |
 | Voice pages named by track, JUNO pages, PAT presets | Rytm: PAT presets. check: the pages' names |
 | LFO page (UP + LFO) with DESIGN | check |
 | NO on SIDECAR leaves; unused knobs hatched | check |
