@@ -24,6 +24,9 @@ std::atomic<bool> g_run{false};
 std::vector<std::string> g_cmds;
 std::atomic<int> g_ui_state{-1};
 std::atomic<unsigned> g_ui_secs{0};
+// Set by the card thread itself as it starts: pthread_create may store g_thread only after the new thread has run (and
+// logged), so comparing with g_thread could send its first lines to the engine thread's log ring.
+thread_local bool t_card_thread = false;
 
 // bridge::card_service: up to n of the card queue's requests (core/msamp/cardq.h)
 int card_service(int n) {
@@ -34,6 +37,7 @@ int card_service(int n) {
 
 void* run(void*) {
   pthread_setname_np("sidecar-card");
+  t_card_thread = true;
   for (const std::string& c : g_cmds) rec_pi::Command(c.c_str());
   while (g_run.load(std::memory_order_relaxed)) {   // kernel.cpp's core-0 loop, its card steps in its order
     int k = card_service(8);   // the streams' card requests first
@@ -92,7 +96,7 @@ int rec_ui_state(unsigned* secs) {
   return g_ui_state;
 }
 
-bool on_rec_thread() { return g_run.load(std::memory_order_relaxed) && pthread_equal(pthread_self(), g_thread); }
+bool on_rec_thread() { return t_card_thread; }
 
 bool is_rec_command(const std::string& c) {
   for (const char* k : {"rec", "play"}) {
