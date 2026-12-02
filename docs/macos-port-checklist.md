@@ -43,7 +43,7 @@ below, in its order and in short, with the Mac's status.
 | REC trig keys pick the recorded channels | check |
 | Machine pages on SRC; the SRC view after a USB replug | Rytm: SRC pages. check: after a replug |
 | DSP SAMPLE waveform page; FM algorithm, JUNO envelope, GRAIN cloud graphics | check |
-| Voice pages named by track, JUNO pages, PAT presets | check |
+| Voice pages named by track, JUNO pages, PAT presets | Rytm: PAT presets. check: the pages' names |
 | LFO page (UP + LFO) with DESIGN | check |
 | NO on SIDECAR leaves; unused knobs hatched | check |
 | FX return on IN L/R: recorder files FX_L / FX_R, SCOPE source FX | check |
@@ -74,7 +74,7 @@ below, in its order and in short, with the Mac's status.
 | MIDI machine: notes and locks out as MIDI | check: to the Rytm's DIN. USB-C and USB-A: n/a |
 | Arpeggiator (UP + FLTR); arp locks per step | check |
 | MD's page: ENGINE, TYPE, 30 types | check |
-| JUNO / 6-OP FM preset browser on PAT | check |
+| JUNO / 6-OP FM preset browser on PAT | Rytm |
 | DSP SAMPLE: SMP on knob A of SRC | Rytm |
 | PAD OCT in POLY CONFIG | check |
 | Tonverk `.elmulti` in MULTISAMPLE | check |
