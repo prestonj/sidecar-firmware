@@ -356,6 +356,11 @@ Still to do in Phase 2:
 - Compile the remaining Circle-free Pi files into `sidecar-mac`: the XY pad,
   morph, song, the remote views. For each Pi-only header they need, add a small Mac shim in `mac/` rather than
   editing the shared file.
+- **The sample memory: as on the Pi.** The core's Mac platform (`core/host/platform_host.cpp`) takes its sizes from
+  environment variables with the test suite's defaults: no sample RAM (DSP SAMPLE only streamed from the card and
+  ignored MOD), 64 MB for instruments and the pool. `sidecar-mac` now sets the Pi's defaults (`platform_pi.cpp`:
+  256, 512 and 1024 MB) unless they are set. Found by the checklist pass (docs/macos-port-checklist.md)
+  **[measured: fake Rytm, the core's log]**.
 - **User machines and user effects: done.** `engine_start` calls `um::begin(host_um_exec(), "/Plugins")` after
   `engine_begin`, as `um_pi.cpp` does at boot; the code arena is the core's own Mac one (`core/host/um_host.cpp`, MAP_JIT,
   Apple Silicon). The same `.a64.rmp` packages the Pi runs load here: with the repo's prebuilt test packages in the card's
@@ -381,7 +386,7 @@ Still to do in Phase 2:
   file, stock or patched, and `core/build/sidecar_emu` runs the real engine against it over TCP. That is the way to
   try the patched OS before flashing it.
 - **Pass:** the Pi's feature checklist (`What works now` on the docs site) runs on the Mac, excluding section 2's
-  dropped items.
+  dropped items. Row by row, with each row's status: docs/macos-port-checklist.md.
 
 ### Phase 3: the web page. About 1 week.
 

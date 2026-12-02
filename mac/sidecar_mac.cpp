@@ -226,6 +226,13 @@ int main(int argc, char** argv) {
     out.short_msg = mac::midi_send_short;
     out.link = mac::midi_link;
   }
+  // The core's Mac platform (core/host/platform_host.cpp) takes its memory sizes from these variables, and its
+  // defaults are the test suite's (no sample RAM: DSP SAMPLE would only stream). Set the Pi's defaults
+  // (pi/engine/platform_pi.cpp: sampleram=256, msampram=512, poolram=1024 on a 2 or 4 GB board) unless already set.
+  // malloc'ed, so pages are only taken as samples load.
+  setenv("CORE_SAMPLE_RAM_MB", "256", 0);
+  setenv("CORE_MSAMP_RAM_MB", "512", 0);
+  setenv("CORE_POOL_RAM_MB", "1024", 0);
   o.log_sink = log_sink;
   if (!mac::engine_start(o, out)) return 1;
   {
