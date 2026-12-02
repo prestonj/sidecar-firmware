@@ -103,7 +103,7 @@ below, in its order and in short, with the Mac's status.
 
 | Row | Mac |
 |---|---|
-| Poly mode (UP + TRIG), chords, p-locks, step preview; POLY CONFIG | check |
+| Poly mode (UP + TRIG), chords, p-locks, step preview; POLY CONFIG | Rytm: a poly track with a chord. check: p-locks, step preview, POLY CONFIG |
 | Seeded randomness, trig conditions, probability | check |
 | MULTISAMPLE, WAVETABLE, GRANULAR; chords on CHD / INV / SPR / VOI | Rytm: GRANULAR plays a take; WAVETABLE; MULTISAMPLE loads an `.sfz` into an INSTRUMENTS row (FUNC + YES) and plays it across the keys (the velocity layers hard to judge from the pads). check: the chords |
 | Pools A..H; FUNC + YES into a row | Rytm |
