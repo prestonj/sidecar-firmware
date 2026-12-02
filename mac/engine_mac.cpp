@@ -253,7 +253,7 @@ void render_block() {
   static int16_t l[kBlock][kVoices], r[kBlock][kVoices];
   uint8_t st[kVoices] = {}, bits = 0;
   int64_t t = now_us();
-  refill_neediest(4 * kBlock);
+  // (no stream top-up here: the Pi's RenderBlock has none; the streams are served by idle_stream and the card thread)
   seq::pre_block();
   um::pre_block();   // Plugin API 3: the block's transport snapshot for the user machines
   render_voices(l, kBlock, 0, 0, kVoices, g_mach, r, st);
