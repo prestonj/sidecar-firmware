@@ -18,7 +18,7 @@ below, in its order and in short, with the Mac's status.
 
 | Row | Mac |
 |---|---|
-| EXT machines on every track: PLAITS, DAISYSP, DSP SAMPLE, JUNO, 6-OP FM, MD | Rytm: PLAITS. check: the others |
+| EXT machines on every track: PLAITS, DAISYSP, DSP SAMPLE, JUNO, 6-OP FM, MD | Rytm |
 | Each voice returns on its own track through the Rytm's filter and amp | Rytm |
 | SEND FX 1/2: AMPLITUDE 2 sends, TYPE, ROUTE, P2..P5 | Rytm, fake |
 | CHORUS, COMB, CRUSH, RINGMOD | Rytm: CRUSH. check: the others |
@@ -117,7 +117,7 @@ below, in its order and in short, with the Mac's status.
 | UP as the Sidecar key: UP + T1..T14, YES, TRIG, SRC, LFO, FX, AMP; SIDECAR MENU; KEYS | Rytm: T6, T7, T9..T14, FX. check: the rest |
 | Recorder: stereo voice files; dated take names; big buffer | check: stereo. Names: delta (P3 sets the clock). Buffer: delta (256 MB) |
 | Poly SEQ: NOTE EDIT, per-pattern poly tracks | check |
-| MD built in; MD as a user machine | check |
+| MD built in; MD as a user machine | Rytm: built in. check: as a user machine |
 | RAM store, instant saves | check: an edit survives a restart of `sidecar-mac` |
 | SPACE send FX | check |
 | AMP insert (NAM) | Rytm |
@@ -131,7 +131,7 @@ below, in its order and in short, with the Mac's status.
 
 Grouped so each block is one sitting. Each needs `sidecar-mac` running, as usual.
 
-1. **Machines:** DAISYSP, DSP SAMPLE (MOD modes, SMP on A and D), JUNO (pages, PAT presets), 6-OP FM (algorithm view),
+1. **Machines:** DAISYSP, DSP SAMPLE (MOD modes; SMP: knob A of the Sidecar's SRC page, and knob D (SAMP) of the Rytm's own SAMPLE page), JUNO (pages, PAT presets), 6-OP FM (algorithm view),
    MD (ENGINE, TYPE), MULTISAMPLE, WAVETABLE (TBL B, MAKE WT), CHOP; one track in poly mode with a chord.
 2. **Effects:** CHORUS, COMB, RINGMOD, STUTTER (pattern playing), SPACE; SAT insert; MASTER FX slots and limiter;
    PUMP; UP + AMP OUT route.
