@@ -26,7 +26,7 @@ below, in its order and in short, with the Mac's status.
 | SIDECAR folder in the sample browser; LOAD TO PROJ | Rytm: the browser. check: LOAD TO PROJ |
 | User machines in U1..U5; slot reasons (!ROOM, !CRSH, !TIME) | fake: packages load. check: one played (needs a machine package on the card) |
 | LFOs: 8, on voice parameters and FX P2..P5, saved per kit | check |
-| DSP SAMPLE MOD: ONE, LOOP, SLICE, GRAIN, STRCH, PLUCK, WAVE | check |
+| DSP SAMPLE MOD: ONE, LOOP, SLICE, GRAIN, STRCH, PLUCK, WAVE | Rytm |
 | Voices released and FX tails cleared on a reconnect | Rytm: replug runs the link-lost hooks. check: a tail cut on replug |
 | Double stop fades the effect tails | Rytm (finding 2 in docs/macos-port-testing.md is an upstream detail) |
 
@@ -75,7 +75,7 @@ below, in its order and in short, with the Mac's status.
 | Arpeggiator (UP + FLTR); arp locks per step | check |
 | MD's page: ENGINE, TYPE, 30 types | check |
 | JUNO / 6-OP FM preset browser on PAT | check |
-| DSP SAMPLE: SMP on knob A of SRC | check |
+| DSP SAMPLE: SMP on knob A of SRC | Rytm |
 | PAD OCT in POLY CONFIG | check |
 | Tonverk `.elmulti` in MULTISAMPLE | check |
 | Samples load on first play | check |
@@ -122,7 +122,7 @@ below, in its order and in short, with the Mac's status.
 | SPACE send FX | check |
 | AMP insert (NAM) | Rytm |
 | CHOP: up to 64 slices | check |
-| DSP SAMPLE picks with SMP (knob D) | check |
+| DSP SAMPLE picks with SMP (knob D) | Rytm: knob D of SMPL is ENG, as designed since rytm-mods 7h (SMP is knob A of SRC, `docs/POOLS.md`); the docs site's row is out of date (docs/macos-port-testing.md, 11) |
 | Projects by the Rytm's slot; project trash | check |
 | Pairing code for the web page | P3 |
 | Touchscreen pages; Pi thermal | n/a |
@@ -131,7 +131,7 @@ below, in its order and in short, with the Mac's status.
 
 Grouped so each block is one sitting. Each needs `sidecar-mac` running, as usual.
 
-1. **Machines:** DAISYSP, DSP SAMPLE (MOD modes; SMP: knob A of the Sidecar's SRC page, and knob D (SAMP) of the Rytm's own SAMPLE page), JUNO (pages, PAT presets), 6-OP FM (algorithm view),
+1. **Machines:** DAISYSP, DSP SAMPLE (MOD modes; SMP on knob A of the Sidecar's SRC page), JUNO (pages, PAT presets), 6-OP FM (algorithm view),
    MD (ENGINE, TYPE), MULTISAMPLE, WAVETABLE (TBL B, MAKE WT), CHOP; one track in poly mode with a chord.
 2. **Effects:** CHORUS, COMB, RINGMOD, STUTTER (pattern playing), SPACE; SAT insert; MASTER FX slots and limiter;
    PUMP; UP + AMP OUT route.

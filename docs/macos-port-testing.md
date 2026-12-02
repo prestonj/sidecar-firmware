@@ -275,3 +275,10 @@ In `OnChannel` (or in the core, so every host gets it), on the first CC 120 of a
 ### Next time
 
 Log the Rytm's 0x11 per voice to confirm (a) directly; not added to the Mac port (tooling not asked for).
+
+## 11. Docs site: a stale row in "What works now" (DSP SAMPLE's SMP on knob D)
+
+**For:** the documentation site (trigcondition/sidecar-expander, "What works now"). The row "DSP SAMPLE picks the sample
+with SMP (knob D)" describes the layout before rytm-mods 7h. Since 7h, SMP is knob A of DSP SAMPLE's SRC page and knob D
+of the SMPL page is ENG (`docs/POOLS.md`, "Every sample machine picks the same way"). Checked on the Rytm: knob A of SRC
+picks the sample, knob D of SMPL changes ENG **[measured]**. Suggested: drop the row, or reword it as SMP on knob A of SRC.
