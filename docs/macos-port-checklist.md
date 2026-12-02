@@ -5,15 +5,14 @@ Phase 2 passes when the Pi's feature checklist runs on the Mac, excluding what s
 (<https://trigcondition.github.io/sidecar-expander/introduction/what-works-now/>, Sidecar 0.5.2). Each of its rows is
 below, in its order and in short, with the Mac's status.
 
-| Mark | Meaning |
-|---|---|
-| **Rytm** | Checked on the Rytm with `sidecar-mac` (OS 1.74, Sidecar mods 0.5.2) |
-| **fake** | Checked by `make -C mac test` against the fake Rytm only |
-| **check** | Not checked yet: the Rytm session at the end of this file covers it |
-| **gap** | Checked, does not work as on the Pi: needs a fix (listed under "Gaps") |
-| **P3** | Needs the web page (Phase 3) |
-| **n/a** | Pi hardware, or dropped in section 2 (touchscreen, Wi-Fi, USB-C gadget, update, SD card) |
-| **delta** | Behaves differently by design: listed in docs/macos-port.md 2a |
+| Mark      | Meaning                                                                                  |
+| --------- | ---------------------------------------------------------------------------------------- |
+| **Rytm**  | Checked on the Rytm with `sidecar-mac` (OS 1.74, Sidecar mods 0.5.2)                     |
+| **fake**  | Checked by `make -C mac test` against the fake Rytm only                                 |
+| **check** | Not checked yet: the Rytm session at the end of this file covers it                      |
+| **P3**    | Needs the web page (Phase 3)                                                             |
+| **n/a**   | Pi hardware, or dropped in section 2 (touchscreen, Wi-Fi, USB-C gadget, update, SD card) |
+| **delta** | Behaves differently by design: listed in docs/macos-port.md 2a                           |
 
 ## Voices, effects, modulation
 
@@ -27,7 +26,7 @@ below, in its order and in short, with the Mac's status.
 | SIDECAR folder in the sample browser; LOAD TO PROJ | Rytm: the browser. check: LOAD TO PROJ |
 | User machines in U1..U5; slot reasons (!ROOM, !CRSH, !TIME) | fake: packages load. check: one played (needs a machine package on the card) |
 | LFOs: 8, on voice parameters and FX P2..P5, saved per kit | check |
-| DSP SAMPLE MOD: ONE, LOOP, SLICE, GRAIN, STRCH, PLUCK, WAVE | check (was a gap: sample RAM, below) |
+| DSP SAMPLE MOD: ONE, LOOP, SLICE, GRAIN, STRCH, PLUCK, WAVE | check |
 | Voices released and FX tails cleared on a reconnect | Rytm: replug runs the link-lost hooks. check: a tail cut on replug |
 | Double stop fades the effect tails | Rytm (finding 2 in docs/macos-port-testing.md is an upstream detail) |
 
@@ -79,7 +78,7 @@ below, in its order and in short, with the Mac's status.
 | DSP SAMPLE: SMP on knob A of SRC | check |
 | PAD OCT in POLY CONFIG | check |
 | Tonverk `.elmulti` in MULTISAMPLE | check |
-| Samples load on first play | check (was a gap: sample RAM, below) |
+| Samples load on first play | check |
 | USER SLOTS page | check |
 | SOPHIE user machine | check (needs its package from the release) |
 | Analog Four MKII | delta (Rytm only) |
@@ -127,20 +126,6 @@ below, in its order and in short, with the Mac's status.
 | Projects by the Rytm's slot; project trash | check |
 | Pairing code for the web page | P3 |
 | Touchscreen pages; Pi thermal | n/a |
-
-## Gaps
-
-1. **No sample RAM, and less pool and instrument RAM, than the Pi.** `sidecar-mac` takes the sizes from the core's
-   Mac platform (`core/host/platform_host.cpp`), whose defaults are the test suite's: sample RAM 0 (unset
-   `CORE_SAMPLE_RAM_MB`), instruments 64 MB, pool 64 MB. The Pi's defaults (`pi/engine/platform_pi.cpp`) are 256 MB
-   (`sampleram=`), 512 MB (`msampram=`) and 1024 MB (`poolram=`, a 2 or 4 GB board). With no sample RAM, DSP SAMPLE
-   only streams from the card (`core/pool/sample_ram_pool.cpp`), so the modes that read anywhere in a sample (SLICE,
-   GRAIN, STRCH, WAVE) and CHOP cannot work as on the Pi, and the pool holds a sixteenth of what the Pi's does.
-   **[read, not yet heard on the Rytm]**
-   **Fixed:** `sidecar-mac` sets `CORE_SAMPLE_RAM_MB=256`, `CORE_MSAMP_RAM_MB=512` and `CORE_POOL_RAM_MB=1024` at start
-   unless they are set already (`mac/sidecar_mac.cpp`; no shared file changed). The log now says `pcache: 1024 MB of
-   pool RAM` and `sample RAM: DSP SAMPLE reads the pool RAM`, where it said `sample RAM: off (DSP SAMPLE streams from
-   the card, MOD ignored)` **[measured: fake Rytm]**. Not yet heard on the Rytm (session block 1).
 
 ## The Rytm session
 
