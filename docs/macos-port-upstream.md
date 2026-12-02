@@ -16,8 +16,8 @@ move of existing code, so the Pi and the Mac call the same functions. Each would
   `lib_pi.cpp`, `bundle_pi.cpp` (Circle's logger, timer and FatFs come from small shims in `mac/shim`);
 - `teensy/libraries/RytmHost/ob_block.h` for the wire format.
 
-What is the Mac's own: the USB transport (IOKit), CoreMIDI, the threads (one real-time USB thread, one engine thread, one
-card thread), and the command line.
+What is the Mac's own: the USB transport (IOKit), CoreMIDI, the threads (one real-time USB thread, one engine thread,
+one card thread), and the command line.
 
 ## The problem: Pi logic that the Mac has to copy
 
@@ -34,8 +34,8 @@ Some of the engine's per-block and per-pass logic is written inline in files tha
 
 A feature added inside one of these sequences reaches the Mac only if someone copies it there too. While the port was
 built, most of the bugs found on hardware were exactly that: the sidechain's IN feed, the other IN feeds, the browser's
-preview mix, the sampler's poll and the library's walk had each been added on the Pi inline, and were missing on the
-Mac until a feature was tried and stayed silent.
+preview mix, the sampler's poll and the library's walk had each been added on the Pi inline, and were missing on the Mac
+until a feature was tried and stayed silent.
 
 It happened again while the port was rebased onto `dev`: `a37d124` (#81) added `bridge::all_notes_off()` to
 `OnChannel`'s CC 120 branch in `cores.cpp`. The Mac compiled and passed its tests without it; only reading the diff
@@ -68,15 +68,15 @@ void Out(int32_t (*F)[ob::kChannels], int16_t (*V)[ob::kVoices], int16_t (*LR)[2
 - A small gain on the Pi: the IN side decodes the block once instead of once per consumer (each consumer now converts
   its own copy with `block_sample`).
 - The Mac's `transport_in` / `transport_out` become a call each.
-- Cost to check on the Pi: the OUT fill and IN completion are core 0's interrupt path. Compile `ob_feed.cpp` at `-O3`, as the render loops are (`HOT_O3`),
-  and compare the IN completion's handling time on a Pi 4 before and after.
+- Cost to check on the Pi: the OUT fill and IN completion are core 0's interrupt path. Compile `ob_feed.cpp` at `-O3`,
+  as the render loops are (`HOT_O3`), and compare the IN completion's handling time on a Pi 4 before and after.
 
 ## D. The control pass's pieces into `bridge.cpp`
 
-D1. **The Rytm's MIDI.** `bridge::rytm_sysex`, `rytm_channel` and `rytm_realtime` with the bodies of
-`FromRytm`, `OnChannel` and `OnRealtime`. That covers the modded check, the note adapter (`core/notes.h`), the LFOs' and
-poly's MIDI, and the send FX's CC 120. `rec_pi::Transport` and the diagnostics (`s_Rx`, the note counters) stay in
-`cores.cpp` as a hook or around the call. `cores.cpp` keeps the `MidiIn` parser and passes these three as its callbacks.
+D1. **The Rytm's MIDI.** `bridge::rytm_sysex`, `rytm_channel` and `rytm_realtime` with the bodies of `FromRytm`,
+`OnChannel` and `OnRealtime`. That covers the modded check, the note adapter (`core/notes.h`), the LFOs' and poly's
+MIDI, and the send FX's CC 120. `rec_pi::Transport` and the diagnostics (`s_Rx`, the note counters) stay in `cores.cpp`
+as a hook or around the call. `cores.cpp` keeps the `MidiIn` parser and passes these three as its callbacks.
 
 D2. **The console's dispatch.** `bridge::command(const char* p, char* out, int cap)`, holding the chain that is in
 `CEngineCores::Command` today for every handler that already lives in `bridge.cpp`. `cores.cpp` keeps what needs the Pi
@@ -98,8 +98,8 @@ bool card_step(const CardHooks& h);   // true: it did something
 The Pi's loop keeps what is not card work (the transport's poll, the console, the black box, the remote views) around
 the call. The Mac's card thread calls the same function with its own hooks.
 
-After C and D, the Mac's own code would be the transport, CoreMIDI, scheduling (one engine thread instead of three cores;
-a semaphore instead of `wfe`) and the command line.
+After C and D, the Mac's own code would be the transport, CoreMIDI, scheduling (one engine thread instead of three
+cores; a semaphore instead of `wfe`) and the command line.
 
 ## E. The port upstream, under CI
 
@@ -110,18 +110,16 @@ a semaphore instead of `wfe`) and the command line.
    trig sent as the Rytm's own SysEx.
 
    ```yaml
-         - name: macOS port (fake Rytm)
-           run: make -C mac test
-   ```
+         - name: macOS port (fake Rytm) run: make -C mac test ```
 
    The workflow's `paths` would add `pi/engine/**` and `mac/**`. A pull request that breaks the Mac port would then fail
    its own check, and the person changing the code fixes it in the same pull request, with the context in hand.
 3. **Possibly: one Mac host instead of two.** `tools/sidecar_emu.cpp` (against analog-emu's `--ob-link`) is an older,
-   smaller copy of the same loop: one thread, no send FX, recorder or card thread, and a stream top-up before every block
-   that the Pi does not have. `sidecar-mac` already separates its transport (`transport_in` / `transport_out`), so a TCP
-   transport speaking `pi/engine/tcp_link.h` would let it serve analog-emu too. One difference to keep: `sidecar_emu`
-   runs on the emulator's clock (time moves by the frames sent), so its runs do not depend on the Mac's speed, while
-   `sidecar-mac --fake` runs on the wall clock.
+   smaller copy of the same loop: one thread, no send FX, recorder or card thread, and a stream top-up before every
+   block that the Pi does not have. `sidecar-mac` already separates its transport (`transport_in` / `transport_out`), so
+   a TCP transport speaking `pi/engine/tcp_link.h` would let it serve analog-emu too. One difference to keep:
+   `sidecar_emu` runs on the emulator's clock (time moves by the frames sent), so its runs do not depend on the Mac's
+   speed, while `sidecar-mac --fake` runs on the wall clock.
 
 ## Order and size
 

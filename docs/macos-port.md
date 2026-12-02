@@ -1,7 +1,7 @@
 # Sidecar on macOS (`sidecar-mac`)
 
-`sidecar-mac` runs the Sidecar engine on an **Apple Silicon Mac** as the Analog Rytm MKII's Overbridge host, in place
-of the Pi. The Rytm side (its OS with the Sidecar mods) is the same as with a Pi. It is a headless command-line program:
+`sidecar-mac` runs the Sidecar engine on an **Apple Silicon Mac** as the Analog Rytm MKII's Overbridge host, in place of
+the Pi. The Rytm side (its OS with the Sidecar mods) is the same as with a Pi. It is a headless command-line program:
 start it, and the Rytm shows CONNECTED; Sidecar's machines, effects, sampler, recorder and remote pages work from the
 Rytm as they do with a Pi. What it leaves out is in section 2, and every way it differs from the Pi in section 4.
 
@@ -113,14 +113,14 @@ whether the kernel keeps them real-time and says when it does not.
 
 The core gets the Pi's memory sizes: 256 MB of sample RAM, 512 MB for instruments, 1024 MB for the pools
 (`platform_pi.cpp`'s defaults on a 2 or 4 GB board). They are set as environment variables, which the core's Mac
-platform reads (`CORE_SAMPLE_RAM_MB`, `CORE_MSAMP_RAM_MB`, `CORE_POOL_RAM_MB`); set them yourself to override. Memory
-is only taken as samples load.
+platform reads (`CORE_SAMPLE_RAM_MB`, `CORE_MSAMP_RAM_MB`, `CORE_POOL_RAM_MB`); set them yourself to override. Memory is
+only taken as samples load.
 
 ## 4. Deltas from the Pi
 
-**Rule: the Mac port behaves like the Pi engine.** It reuses the Pi's files unchanged where it can and follows the
-Pi's code paths where it cannot. A delta is acceptable only when it cannot reasonably be avoided, and every one is
-listed here.
+**Rule: the Mac port behaves like the Pi engine.** It reuses the Pi's files unchanged where it can and follows the Pi's
+code paths where it cannot. A delta is acceptable only when it cannot reasonably be avoided, and every one is listed
+here.
 
 Rejected (avoidable): **sending OUT blocks ahead of the Rytm.** The Pi paces OUT strictly, one block per IN block
 (`obout=paced`), and never sends ahead; the Mac does the same. Tried and dropped: **a separate thread for the OUT
@@ -179,14 +179,14 @@ change); the single-copy lock. They observe and report, and change nothing the e
 
 ## 5. Tests
 
-`make -C mac test` (`mac/tests/test_fake.sh`) runs `sidecar-mac --fake`: a real-time thread with the Overbridge
-stream's timing (7 frames every 145.8 us of wall clock) and no USB, through the same `transport_in` / `transport_out`
-as the USB thread. It checks, from the OUT channels written to a WAV:
+`make -C mac test` (`mac/tests/test_fake.sh`) runs `sidecar-mac --fake`: a real-time thread with the Overbridge stream's
+timing (7 frames every 145.8 us of wall clock) and no USB, through the same `transport_in` / `transport_out` as the USB
+thread. It checks, from the OUT channels written to a WAV:
 
 - Two trigs on two voices, each on its own Overbridge channel at its time; MAIN silent (TRACKS mode); no underruns.
 - The send FX: HALO on FX 1, a tone burst on the BD stem comes back on the FX pair (PRE) in stereo and decays.
-- The recorder: a take of the BD stem and voice 1, ended cleanly by the quit (nothing to repair at the next start),
-  both files the same length with each sound at its time; and a take cut by `kill -9`, repaired at the next start.
+- The recorder: a take of the BD stem and voice 1, ended cleanly by the quit (nothing to repair at the next start), both
+  files the same length with each sound at its time; and a take cut by `kill -9`, repaired at the next start.
 - The Rytm's own messages through the MIDI queue and the Pi's parser: a 0x04 trig plays PLAITS, its 0x11 note-off ends
   it, and CC 120 (STOP STOP) ends a held note.
 
@@ -197,9 +197,9 @@ the rest of the protocol need a Rytm with the mods, or analog-emu with `tools/si
 
 All on an Apple Silicon MacBook Pro with a Rytm MKII on a direct cable.
 
-**The USB transport (`make -C mac probes`).** The Overbridge stream is one 368-byte block every 7 frames (6857 a
-second at 48 kHz) on high-speed interrupt pipes, and the Rytm is the clock. Claiming interfaces 1 and 2 beside
-CoreMIDI works, at alt 3, with no detach.
+**The USB transport (`make -C mac probes`).** The Overbridge stream is one 368-byte block every 7 frames (6857 a second
+at 48 kHz) on high-speed interrupt pipes, and the Rytm is the clock. Claiming interfaces 1 and 2 beside CoreMIDI works,
+at alt 3, with no detach.
 
 | Probe | Result |
 |---|---|
@@ -213,10 +213,10 @@ IOKit. After any stall longer than the queue, whatever the library, the first re
 apart (+119 / -105 frames) for a few milliseconds; the likely cause is the Rytm's own transmit ring of about 16 blocks.
 
 **`sidecar-mac` on the Rytm.** The stream at 6857 blocks a second, render 3 to 5 us a block; 335 s at a FIFO of 96
-frames with no underruns (its lowest level, 25 frames, in a second whose engine pass took 1 ms for a track change).
-With 8 queued reads, completion gaps of up to 1.71 ms appeared under the engine's load, past the 1.2 ms the queue
-covers; macOS's USB stack sometimes holds both pipes' calls for 1.4 to 2.8 ms (docs/macos-port-testing.md, 2). 16 reads
-(2.3 ms) absorb them; the stall table (`--verbose`) shows each one.
+frames with no underruns (its lowest level, 25 frames, in a second whose engine pass took 1 ms for a track change). With
+8 queued reads, completion gaps of up to 1.71 ms appeared under the engine's load, past the 1.2 ms the queue covers;
+macOS's USB stack sometimes holds both pipes' calls for 1.4 to 2.8 ms (docs/macos-port-testing.md, 2). 16 reads (2.3 ms)
+absorb them; the stall table (`--verbose`) shows each one.
 
 **The engine with the fake Rytm.** 8 voices, a trig every 0.25 s, 30 s: render 15 to 19 us a 12-frame block, no
 underruns with the FIFO at 64, 96 or 256 frames.

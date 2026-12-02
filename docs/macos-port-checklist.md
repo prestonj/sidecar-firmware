@@ -130,17 +130,18 @@ below, in its order and in short, with the Mac's status.
 ## The Rytm session
 
 **Status, 2026-12-02: paused after block 2.** Blocks 1 (machines) and 2 (effects) are done, and the arpeggiator from
-block 3. Every problem found so far was upstream (docs/macos-port-testing.md, 5 to 7), not the Mac port. Left: the
-rest of block 3, blocks 4 to 7, and the rows still marked "check" above.
+block 3. Every problem found so far was upstream (docs/macos-port-testing.md, 5 to 7), not the Mac port. Left: the rest
+of block 3, blocks 4 to 7, and the rows still marked "check" above.
 
 Grouped so each block is one sitting. Each needs `sidecar-mac` running, as usual.
 
-1. **Machines:** DAISYSP, DSP SAMPLE (MOD modes; SMP on knob A of the Sidecar's SRC page), JUNO (pages, PAT presets), 6-OP FM (algorithm view),
-   MD (ENGINE, TYPE), MULTISAMPLE, WAVETABLE (TBL B, MAKE WT), CHOP; one track in poly mode with a chord.
-2. **Effects:** CHORUS, COMB, RINGMOD, STUTTER (pattern playing), SPACE; SAT insert; MASTER FX slots and limiter;
-   PUMP; UP + AMP OUT route.
-3. **Modulation and performance:** an LFO on a voice parameter (UP + LFO, DESIGN), the arpeggiator (UP + FLTR), FILL
-   (UP + RIGHT), the XY pad, a MIDI learn, a morph between scenes A and B, CHORD REC.
+1. **Machines:** DAISYSP, DSP SAMPLE (MOD modes; SMP on knob A of the Sidecar's SRC page), JUNO (pages, PAT presets),
+   6-OP FM (algorithm view), MD (ENGINE, TYPE), MULTISAMPLE, WAVETABLE (TBL B, MAKE WT), CHOP; one track in poly mode
+   with a chord.
+2. **Effects:** CHORUS, COMB, RINGMOD, STUTTER (pattern playing), SPACE; SAT insert; MASTER FX slots and limiter; PUMP;
+   UP + AMP OUT route.
+3. **Modulation and performance:** an LFO on a voice parameter (UP + LFO, DESIGN), the arpeggiator (UP + FLTR),
+   FILL (UP + RIGHT), the XY pad, a MIDI learn, a morph between scenes A and B, CHORD REC.
 4. **Recorder and sampler:** REC trig keys, FX_L / FX_R files, stereo voice files, playback on REC, the auto-sampler,
    the song recorder's replay.
 5. **Projects and state:** LOAD TO PROJ, change the Rytm's project slot, the project trash, an edit that survives a
